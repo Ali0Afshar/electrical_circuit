@@ -1,0 +1,408 @@
+import { ELEMENT_TYPES, ELEMENT_META } from "./models.js";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const CELL = 60;
+const PAD = 40;
+
+export class CircuitEditor {
+  constructor(svgEl, model, onChange) {
+    this.svg = svgEl;
+    this.model = model;
+    this.onChange = onChange;
+
+    this.activeTool = "resistor";
+    this.selectedId = null;
+    this.pendingStart = null;
+    this.hoverPoint = null;
+    this.history = [];
+
+    this.width = (model.cols - 1) * CELL + PAD * 2;
+    this.height = (model.rows - 1) * CELL + PAD * 2;
+    this.svg.setAttribute("viewBox", `0 0 ${this.width} ${this.height}`);
+
+    this._bindEvents();
+    this.render();
+  }
+
+  setTool(tool) {
+    this.activeTool = tool;
+    this.pendingStart = null;
+    if (tool !== "select") {
+      this.selectedId = null;
+    }
+    this.render();
+    this._notify();
+  }
+
+  selectComponent(id) {
+    this.selectedId = id;
+    this.render();
+    this._notify();
+  }
+
+  saveHistory() {
+    this.history.push(JSON.stringify({
+      components: this.model.components,
+      counters: this.model.counters,
+    }));
+    if (this.history.length > 30) this.history.shift();
+  }
+
+  undo() {
+    if (this.history.length === 0) return false;
+    const prev = JSON.parse(this.history.pop());
+    this.model.components = prev.components;
+    this.model.counters = prev.counters;
+    this.selectedId = null;
+    this.pendingStart = null;
+    this.render();
+    this._notify();
+    return true;
+  }
+
+  _gridToPx(pt) {
+    return {
+      x: PAD + pt.x * CELL,
+      y: PAD + pt.y * CELL,
+    };
+  }
+
+  _pxToGrid(clientX, clientY) {
+    const rect = this.svg.getBoundingClientRect();
+    const scaleX = this.width / rect.width;
+    const scaleY = this.height / rect.height;
+    const svgX = (clientX - rect.left) * scaleX;
+    const svgY = (clientY - rect.top) * scaleY;
+
+    const gx = Math.round((svgX - PAD) / CELL);
+    const gy = Math.round((svgY - PAD) / CELL);
+
+    if (gx < 0 || gx >= this.model.cols || gy < 0 || gy >= this.model.rows) {
+      return null;
+    }
+    return { x: gx, y: gy };
+  }
+
+  _snapOrthogonal(start, target) {
+    if (!start || !target) return target;
+    const dx = Math.abs(target.x - start.x);
+    const dy = Math.abs(target.y - start.y);
+    if (dx >= dy) {
+      return { x: target.x, y: start.y };
+    }
+    return { x: start.x, y: target.y };
+  }
+
+  _bindEvents() {
+    this.svg.addEventListener("mousemove", (e) => {
+      const pt = this._pxToGrid(e.clientX, e.clientY);
+      const snapped = this.pendingStart && pt ? this._snapOrthogonal(this.pendingStart, pt) : pt;
+      const changed =
+        (snapped === null) !== (this.hoverPoint === null) ||
+        (snapped && this.hoverPoint && (snapped.x !== this.hoverPoint.x || snapped.y !== this.hoverPoint.y));
+
+      if (changed) {
+        this.hoverPoint = snapped;
+        this.render();
+      }
+    });
+
+    this.svg.addEventListener("mouseleave", () => {
+      this.hoverPoint = null;
+      this.render();
+    });
+
+    this.svg.addEventListener("contextmenu", (e) => {
+      if (this.pendingStart) {
+        e.preventDefault();
+        this.pendingStart = null;
+        this.render();
+      }
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.pendingStart) {
+        this.pendingStart = null;
+        this.render();
+      }
+      if ((e.key === "Delete" || e.key === "Backspace") && this.selectedId && document.activeElement.tagName !== "INPUT") {
+        this.saveHistory();
+        this.model.removeById(this.selectedId);
+        this.selectedId = null;
+        this.render();
+        this._notify();
+      }
+    });
+
+    this.svg.addEventListener("click", (e) => {
+      // Check if user clicked on a component in select or delete mode
+      const compGroup = e.target.closest("[data-comp-id]");
+      if (compGroup && (this.activeTool === "select" || this.activeTool === "delete")) {
+        const compId = compGroup.getAttribute("data-comp-id");
+        if (this.activeTool === "delete") {
+          this.saveHistory();
+          this.model.removeById(compId);
+          if (this.selectedId === compId) this.selectedId = null;
+          this.render();
+          this._notify();
+        } else {
+          this.selectComponent(compId);
+        }
+        return;
+      }
+
+      if (this.activeTool === "select") {
+        this.selectedId = null;
+        this.render();
+        this._notify();
+        return;
+      }
+
+      if (this.activeTool === "delete") return;
+
+      const pt = this._pxToGrid(e.clientX, e.clientY);
+      if (!pt) return;
+
+      if (this.activeTool === ELEMENT_TYPES.GROUND) {
+        this.saveHistory();
+        const added = this.model.addComponent({
+          type: ELEMENT_TYPES.GROUND,
+          p1: pt,
+        });
+        if (added) {
+          this.selectedId = added.id;
+          this.render();
+          this._notify();
+        }
+        return;
+      }
+
+      // Two-terminal component placement
+      if (!this.pendingStart) {
+        this.pendingStart = pt;
+        this.render();
+      } else {
+        const endPt = this._snapOrthogonal(this.pendingStart, pt);
+        if (endPt.x === this.pendingStart.x && endPt.y === this.pendingStart.y) {
+          this.pendingStart = null;
+          this.render();
+          return;
+        }
+        this.saveHistory();
+        const added = this.model.addComponent({
+          type: this.activeTool,
+          p1: this.pendingStart,
+          p2: endPt,
+        });
+        this.pendingStart = null;
+        if (added) {
+          this.selectedId = added.id;
+        }
+        this.render();
+        this._notify();
+      }
+    });
+  }
+
+  _notify() {
+    if (typeof this.onChange === "function") {
+      this.onChange();
+    }
+  }
+
+  _el(tag, attrs = {}, parent = null) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      node.setAttribute(k, v);
+    }
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+
+  render() {
+    this.svg.innerHTML = "";
+
+    // 1. Grid lines & dots
+    const gridGroup = this._el("g", { class: "grid-layer" }, this.svg);
+    for (let x = 0; x < this.model.cols; x++) {
+      const px = PAD + x * CELL;
+      this._el("line", {
+        x1: px, y1: PAD, x2: px, y2: this.height - PAD,
+        stroke: "#1e293b", "stroke-width": 1,
+      }, gridGroup);
+    }
+    for (let y = 0; y < this.model.rows; y++) {
+      const py = PAD + y * CELL;
+      this._el("line", {
+        x1: PAD, y1: py, x2: this.width - PAD, y2: py,
+        stroke: "#1e293b", "stroke-width": 1,
+      }, gridGroup);
+    }
+    for (let x = 0; x < this.model.cols; x++) {
+      for (let y = 0; y < this.model.rows; y++) {
+        const { x: px, y: py } = this._gridToPx({ x, y });
+        this._el("circle", {
+          cx: px, cy: py, r: 2.3,
+          fill: "#475569",
+        }, gridGroup);
+      }
+    }
+
+    // 2. Components (wires first, then elements, then grounds)
+    const compLayer = this._el("g", { class: "components-layer" }, this.svg);
+    const ordered = [
+      ...this.model.components.filter((c) => c.type === ELEMENT_TYPES.WIRE),
+      ...this.model.components.filter((c) => c.type !== ELEMENT_TYPES.WIRE && c.type !== ELEMENT_TYPES.GROUND),
+      ...this.model.components.filter((c) => c.type === ELEMENT_TYPES.GROUND),
+    ];
+
+    for (const comp of ordered) {
+      this._drawComponent(comp, compLayer, comp.id === this.selectedId);
+    }
+
+    // 3. Pending placement preview
+    if (this.pendingStart) {
+      const startPx = this._gridToPx(this.pendingStart);
+      this._el("circle", {
+        cx: startPx.x, cy: startPx.y, r: 6,
+        fill: "rgba(56, 189, 248, 0.35)", stroke: "#38bdf8", "stroke-width": 2,
+      }, this.svg);
+
+      if (this.hoverPoint && (this.hoverPoint.x !== this.pendingStart.x || this.hoverPoint.y !== this.pendingStart.y)) {
+        const endPx = this._gridToPx(this.hoverPoint);
+        this._el("line", {
+          x1: startPx.x, y1: startPx.y, x2: endPx.x, y2: endPx.y,
+          stroke: "#38bdf8", "stroke-width": 2.5, "stroke-dasharray": "6 4",
+        }, this.svg);
+      }
+    } else if (this.hoverPoint && this.activeTool !== "select" && this.activeTool !== "delete") {
+      const hp = this._gridToPx(this.hoverPoint);
+      this._el("circle", {
+        cx: hp.x, cy: hp.y, r: 5,
+        fill: "none", stroke: "#38bdf8", "stroke-width": 1.8,
+      }, this.svg);
+    }
+  }
+
+  _drawComponent(comp, parent, isSelected) {
+    const g = this._el("g", {
+      "data-comp-id": comp.id,
+      class: `comp-item ${isSelected ? "selected" : ""}`,
+      style: "cursor: pointer;",
+    }, parent);
+
+    const strokeColor = isSelected ? "#38bdf8" : "#e2e8f0";
+
+    if (comp.type === ELEMENT_TYPES.GROUND) {
+      const p = this._gridToPx(comp.p1);
+      // Invisible hit area
+      this._el("circle", { cx: p.x, cy: p.y + 10, r: 16, fill: "transparent" }, g);
+      this._el("circle", { cx: p.x, cy: p.y, r: 4, fill: "#34d399" }, g);
+      this._el("line", { x1: p.x, y1: p.y, x2: p.x, y2: p.y + 12, stroke: isSelected ? "#38bdf8" : "#34d399", "stroke-width": 2.2 }, g);
+      this._el("line", { x1: p.x - 12, y1: p.y + 12, x2: p.x + 12, y2: p.y + 12, stroke: isSelected ? "#38bdf8" : "#34d399", "stroke-width": 2.2 }, g);
+      this._el("line", { x1: p.x - 8, y1: p.y + 17, x2: p.x + 8, y2: p.y + 17, stroke: isSelected ? "#38bdf8" : "#34d399", "stroke-width": 2.2 }, g);
+      this._el("line", { x1: p.x - 4, y1: p.y + 22, x2: p.x + 4, y2: p.y + 22, stroke: isSelected ? "#38bdf8" : "#34d399", "stroke-width": 2.2 }, g);
+      return;
+    }
+
+    const p1 = this._gridToPx(comp.p1);
+    const p2 = this._gridToPx(comp.p2);
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const len = Math.hypot(dx, dy);
+    const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+    const mx = (p1.x + p2.x) / 2;
+    const my = (p1.y + p2.y) / 2;
+
+    // Wide invisible hit line for easy clicking
+    this._el("line", {
+      x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
+      stroke: "transparent", "stroke-width": 18,
+    }, g);
+
+    // Terminal dots
+    this._el("circle", { cx: p1.x, cy: p1.y, r: 3.5, fill: isSelected ? "#38bdf8" : "#94a3b8" }, g);
+    this._el("circle", { cx: p2.x, cy: p2.y, r: 3.5, fill: isSelected ? "#38bdf8" : "#94a3b8" }, g);
+
+    if (comp.type === ELEMENT_TYPES.WIRE) {
+      this._el("line", {
+        x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
+        stroke: isSelected ? "#38bdf8" : "#94a3b8", "stroke-width": 2.5,
+      }, g);
+      return;
+    }
+
+    // Group rotated along p1 -> p2 centered at midpoint (mx, my)
+    const sym = this._el("g", {
+      transform: `translate(${mx}, ${my}) rotate(${angle})`,
+    }, g);
+
+    const half = len / 2;
+
+    if (comp.type === ELEMENT_TYPES.RESISTOR) {
+      const bodyHalf = Math.min(20, half - 4);
+      this._el("line", { x1: -half, y1: 0, x2: -bodyHalf, y2: 0, stroke: strokeColor, "stroke-width": 2.2 }, sym);
+      this._el("line", { x1: bodyHalf, y1: 0, x2: half, y2: 0, stroke: strokeColor, "stroke-width": 2.2 }, sym);
+      // Zigzag
+      const step = (bodyHalf * 2) / 6;
+      const pts = [
+        [-bodyHalf, 0],
+        [-bodyHalf + step * 0.5, -7],
+        [-bodyHalf + step * 1.5, 7],
+        [-bodyHalf + step * 2.5, -7],
+        [-bodyHalf + step * 3.5, 7],
+        [-bodyHalf + step * 4.5, -7],
+        [-bodyHalf + step * 5.5, 7],
+        [bodyHalf, 0],
+      ].map((p) => p.join(",")).join(" ");
+      this._el("polyline", {
+        points: pts, fill: "none",
+        stroke: isSelected ? "#38bdf8" : "#fbbf24", "stroke-width": 2.2, "stroke-linejoin": "round",
+      }, sym);
+    } else if (comp.type === ELEMENT_TYPES.VOLTAGE_SOURCE) {
+      const r = 16;
+      this._el("line", { x1: -half, y1: 0, x2: -r, y2: 0, stroke: strokeColor, "stroke-width": 2.2 }, sym);
+      this._el("line", { x1: r, y1: 0, x2: half, y2: 0, stroke: strokeColor, "stroke-width": 2.2 }, sym);
+      this._el("circle", {
+        cx: 0, cy: 0, r,
+        fill: "#0f172a", stroke: isSelected ? "#38bdf8" : "#fb7185", "stroke-width": 2.2,
+      }, sym);
+      // + near p1 (-x), - near p2 (+x)
+      const plus = this._el("text", {
+        x: -7, y: 4, fill: "#fb7185", "font-size": "13", "font-weight": "bold", "text-anchor": "middle",
+      }, sym);
+      plus.textContent = "+";
+      const minus = this._el("text", {
+        x: 7, y: 4, fill: "#94a3b8", "font-size": "14", "font-weight": "bold", "text-anchor": "middle",
+      }, sym);
+      minus.textContent = "−";
+    } else if (comp.type === ELEMENT_TYPES.CURRENT_SOURCE) {
+      const r = 16;
+      this._el("line", { x1: -half, y1: 0, x2: -r, y2: 0, stroke: strokeColor, "stroke-width": 2.2 }, sym);
+      this._el("line", { x1: r, y1: 0, x2: half, y2: 0, stroke: strokeColor, "stroke-width": 2.2 }, sym);
+      this._el("circle", {
+        cx: 0, cy: 0, r,
+        fill: "#0f172a", stroke: isSelected ? "#38bdf8" : "#a78bfa", "stroke-width": 2.2,
+      }, sym);
+      // Arrow pointing p1 -> p2 (+x direction)
+      this._el("line", { x1: -9, y1: 0, x2: 7, y2: 0, stroke: "#a78bfa", "stroke-width": 2.2 }, sym);
+      this._el("polygon", { points: "10,0 3,-4.5 3,4.5", fill: "#a78bfa" }, sym);
+    }
+
+    // Label (kept upright, offset perpendicular to segment)
+    const meta = ELEMENT_META[comp.type];
+    const isHorizontal = Math.abs(dx) >= Math.abs(dy);
+    const lx = isHorizontal ? mx : mx + 24;
+    const ly = isHorizontal ? my - 22 : my + 4;
+    const label = this._el("text", {
+      x: lx,
+      y: ly,
+      fill: isSelected ? "#38bdf8" : "#cbd5e1",
+      "font-size": "12",
+      "font-weight": "600",
+      "text-anchor": isHorizontal ? "middle" : "start",
+      direction: "ltr",
+    }, g);
+    label.textContent = `${comp.id}: ${comp.value}${meta.unit}`;
+  }
+}

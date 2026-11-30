@@ -1,0 +1,145 @@
+import { CircuitModel, ELEMENT_TYPES, ELEMENT_META } from "./models.js";
+import { CircuitEditor } from "./editor.js";
+
+const model = new CircuitModel(12, 8);
+const svgEl = document.getElementById("circuit-svg");
+
+const toolBtns = document.querySelectorAll(".tool-btn[data-tool]");
+const statusText = document.getElementById("status-text");
+const countText = document.getElementById("count-text");
+const propBox = document.getElementById("prop-box");
+const compListEl = document.getElementById("comp-list");
+
+const editor = new CircuitEditor(svgEl, model, updateUI);
+
+// Load initial 2-mesh preset so user sees a working example immediately
+model.loadTwoMeshPreset();
+editor.render();
+updateUI();
+
+toolBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const tool = btn.dataset.tool;
+    toolBtns.forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    editor.setTool(tool);
+  });
+});
+
+document.getElementById("btn-preset").addEventListener("click", () => {
+  editor.saveHistory();
+  model.loadTwoMeshPreset();
+  editor.selectedId = null;
+  editor.pendingStart = null;
+  editor.render();
+  updateUI();
+});
+
+document.getElementById("btn-undo").addEventListener("click", () => {
+  editor.undo();
+});
+
+document.getElementById("btn-clear").addEventListener("click", () => {
+  if (model.components.length === 0) return;
+  editor.saveHistory();
+  model.clear();
+  editor.selectedId = null;
+  editor.pendingStart = null;
+  editor.render();
+  updateUI();
+});
+
+function updateUI() {
+  const toolLabels = {
+    select: "Select mode: click any component to edit its value or polarity.",
+    resistor: "Resistor mode: click two grid points (horizontal or vertical).",
+    voltage_source: "Voltage Source mode: first click is (+), second click is (−).",
+    current_source: "Current Source mode: current flows from first click to second click.",
+    wire: "Wire mode: connect two grid points.",
+    ground: "Ground mode: click any grid point to place GND.",
+    delete: "Delete mode: click any component to remove it.",
+  };
+  statusText.textContent = toolLabels[editor.activeTool] || "";
+  countText.textContent = `Components: ${model.components.length}`;
+
+  document.getElementById("btn-undo").disabled = editor.history.length === 0;
+
+  const selected = editor.selectedId ? model.getById(editor.selectedId) : null;
+  if (!selected) {
+    propBox.innerHTML = `<span style="color: var(--muted);">No component selected. Switch to "Select / Edit" and click an element.</span>`;
+  } else {
+    const meta = ELEMENT_META[selected.type];
+    const hasValue = selected.type !== ELEMENT_TYPES.WIRE && selected.type !== ELEMENT_TYPES.GROUND;
+    const canFlip = selected.type === ELEMENT_TYPES.VOLTAGE_SOURCE || selected.type === ELEMENT_TYPES.CURRENT_SOURCE;
+
+    propBox.innerHTML = `
+      <div class="prop-row"><strong>ID:</strong> <span>${selected.id} (${meta.label})</span></div>
+      ${hasValue ? `
+        <div class="prop-row">
+          <label for="prop-val"><strong>Value (${meta.unit}):</strong></label>
+          <input id="prop-val" type="number" step="any" value="${selected.value}" />
+        </div>
+      ` : ""}
+      <div style="display:flex; gap:8px; margin-top:4px; flex-wrap:wrap;">
+        ${canFlip ? `<button class="btn" id="btn-flip" style="flex:1; justify-content:center;">Flip Polarity</button>` : ""}
+        <button class="btn danger" id="btn-del-sel" style="flex:1; justify-content:center;">Delete</button>
+      </div>
+    `;
+
+    if (hasValue) {
+      const valInput = document.getElementById("prop-val");
+      valInput.addEventListener("change", () => {
+        editor.saveHistory();
+        model.updateValue(selected.id, valInput.value);
+        editor.render();
+        updateUI();
+      });
+    }
+
+    if (canFlip) {
+      document.getElementById("btn-flip").addEventListener("click", () => {
+        editor.saveHistory();
+        model.flipPolarity(selected.id);
+        editor.render();
+        updateUI();
+      });
+    }
+
+    document.getElementById("btn-del-sel").addEventListener("click", () => {
+      editor.saveHistory();
+      model.removeById(selected.id);
+      editor.selectedId = null;
+      editor.render();
+      updateUI();
+    });
+  }
+
+  compListEl.innerHTML = "";
+  if (model.components.length === 0) {
+    compListEl.innerHTML = `<li style="color: var(--muted); cursor: default;">Circuit is empty</li>`;
+    return;
+  }
+
+  model.components.forEach((comp) => {
+    const meta = ELEMENT_META[comp.type];
+    const li = document.createElement("li");
+    if (comp.id === editor.selectedId) li.classList.add("active");
+
+    const valStr = meta.unit ? `${comp.value}${meta.unit}` : meta.label;
+    const coordStr = comp.p2
+      ? `(${comp.p1.x},${comp.p1.y})→(${comp.p2.x},${comp.p2.y})`
+      : `(${comp.p1.x},${comp.p1.y})`;
+
+    li.innerHTML = `
+      <span><strong>${comp.id}</strong>: ${valStr}</span>
+      <span class="coords">${coordStr}</span>
+    `;
+    li.addEventListener("click", () => {
+      toolBtns.forEach((b) => b.classList.remove("active"));
+      document.querySelector('.tool-btn[data-tool="select"]').classList.add("active");
+      editor.activeTool = "select";
+      editor.selectComponent(comp.id);
+    });
+    compListEl.appendChild(li);
+  });
+}

@@ -1,0 +1,151 @@
+/**
+ * Phase 0: Data Model for Order-0 (DC Resistive) Circuit Simulator
+ * Each component connects two grid points p1 and p2 (except ground which uses p1).
+ */
+
+export const ELEMENT_TYPES = {
+  RESISTOR: "resistor",
+  VOLTAGE_SOURCE: "voltage_source",
+  CURRENT_SOURCE: "current_source",
+  WIRE: "wire",
+  GROUND: "ground",
+};
+
+export const ELEMENT_META = {
+  [ELEMENT_TYPES.RESISTOR]: {
+    label: "Resistor",
+    prefix: "R",
+    unit: "Ω",
+    defaultValue: 10,
+    twoTerminal: true,
+  },
+  [ELEMENT_TYPES.VOLTAGE_SOURCE]: {
+    label: "Voltage Source",
+    prefix: "V",
+    unit: "V",
+    defaultValue: 12,
+    twoTerminal: true,
+  },
+  [ELEMENT_TYPES.CURRENT_SOURCE]: {
+    label: "Current Source",
+    prefix: "I",
+    unit: "A",
+    defaultValue: 2,
+    twoTerminal: true,
+  },
+  [ELEMENT_TYPES.WIRE]: {
+    label: "Wire",
+    prefix: "W",
+    unit: "",
+    defaultValue: 0,
+    twoTerminal: true,
+  },
+  [ELEMENT_TYPES.GROUND]: {
+    label: "Ground (GND)",
+    prefix: "GND",
+    unit: "",
+    defaultValue: 0,
+    twoTerminal: false,
+  },
+};
+
+export class CircuitModel {
+  constructor(cols = 12, rows = 8) {
+    this.cols = cols;
+    this.rows = rows;
+    this.components = [];
+    this.counters = {
+      R: 0,
+      V: 0,
+      I: 0,
+      W: 0,
+      GND: 0,
+    };
+  }
+
+  generateId(type) {
+    const prefix = ELEMENT_META[type].prefix;
+    this.counters[prefix] = (this.counters[prefix] || 0) + 1;
+    return `${prefix}${this.counters[prefix]}`;
+  }
+
+  addComponent({ type, p1, p2 = null, value = null }) {
+    const meta = ELEMENT_META[type];
+    if (!meta) throw new Error(`Unknown element type: ${type}`);
+
+    // Prevent zero-length 2-terminal elements
+    if (meta.twoTerminal && p1.x === p2.x && p1.y === p2.y) {
+      return null;
+    }
+
+    // Prevent duplicate ground on the exact same grid point
+    if (type === ELEMENT_TYPES.GROUND) {
+      const exists = this.components.some(
+        (c) => c.type === ELEMENT_TYPES.GROUND && c.p1.x === p1.x && c.p1.y === p1.y
+      );
+      if (exists) return null;
+    }
+
+    const component = {
+      id: this.generateId(type),
+      type,
+      value: value !== null ? Number(value) : meta.defaultValue,
+      p1: { x: p1.x, y: p1.y },
+      p2: meta.twoTerminal ? { x: p2.x, y: p2.y } : null,
+    };
+
+    this.components.push(component);
+    return component;
+  }
+
+  getById(id) {
+    return this.components.find((c) => c.id === id) || null;
+  }
+
+  updateValue(id, newValue) {
+    const comp = this.getById(id);
+    if (!comp) return false;
+    const num = Number(newValue);
+    if (Number.isNaN(num)) return false;
+    comp.value = num;
+    return true;
+  }
+
+  flipPolarity(id) {
+    const comp = this.getById(id);
+    if (!comp || !comp.p2) return false;
+    const temp = comp.p1;
+    comp.p1 = comp.p2;
+    comp.p2 = temp;
+    return true;
+  }
+
+  removeById(id) {
+    const idx = this.components.findIndex((c) => c.id === id);
+    if (idx === -1) return false;
+    this.components.splice(idx, 1);
+    return true;
+  }
+
+  clear() {
+    this.components = [];
+    this.counters = { R: 0, V: 0, I: 0, W: 0, GND: 0 };
+  }
+
+  /**
+   * Load a classic 2-mesh DC resistive circuit preset for quick testing.
+   */
+  loadTwoMeshPreset() {
+    this.clear();
+    // Left loop: V1 (12V) on left vertical, R1 (4Ω) top, R3 (6Ω) middle vertical
+    // Right loop: R2 (2Ω) top, R4 (3Ω) right vertical, bottom rail wires + GND
+    this.addComponent({ type: ELEMENT_TYPES.VOLTAGE_SOURCE, p1: { x: 2, y: 2 }, p2: { x: 2, y: 5 }, value: 12 });
+    this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 2, y: 2 }, p2: { x: 5, y: 2 }, value: 4 });
+    this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 5, y: 2 }, p2: { x: 5, y: 5 }, value: 6 });
+    this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 5, y: 2 }, p2: { x: 8, y: 2 }, value: 2 });
+    this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 8, y: 2 }, p2: { x: 8, y: 5 }, value: 3 });
+    this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 2, y: 5 }, p2: { x: 5, y: 5 } });
+    this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 5, y: 5 }, p2: { x: 8, y: 5 } });
+    this.addComponent({ type: ELEMENT_TYPES.GROUND, p1: { x: 5, y: 5 } });
+  }
+}
