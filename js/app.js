@@ -1,6 +1,8 @@
 import { CircuitModel, ELEMENT_TYPES, ELEMENT_META } from "./models.js";
 import { CircuitEditor } from "./editor.js";
 import { extractNetlist } from "./netlist.js";
+import { solveKCL } from "./kcl_solver.js";
+import { solveKVL } from "./kvl_solver.js";
 
 const model = new CircuitModel(12, 8);
 const svgEl = document.getElementById("circuit-svg");
@@ -12,6 +14,13 @@ const propBox = document.getElementById("prop-box");
 const compListEl = document.getElementById("comp-list");
 const validationBox = document.getElementById("validation-box");
 const netlistBox = document.getElementById("netlist-box");
+const btnSolve = document.getElementById("btn-solve");
+const resultsSection = document.getElementById("results-section");
+const kclOutput = document.getElementById("kcl-output");
+const kvlOutput = document.getElementById("kvl-output");
+const comparisonOutput = document.getElementById("comparison-output");
+
+let lastNetlist = null;
 
 const editor = new CircuitEditor(svgEl, model, updateUI);
 
@@ -147,7 +156,11 @@ function updateUI() {
 
   // Phase 2: Netlist extraction & validation
   const netlist = extractNetlist(model);
+  lastNetlist = netlist;
+  btnSolve.disabled = !netlist.isValid;
   editor.setNodeLabels(netlist.nodeRepresentatives);
+  editor.setMeshOverlays(null);
+  resultsSection.style.display = "none";
   editor.render();
 
   let valHtml = netlist.isValid
@@ -174,3 +187,90 @@ function updateUI() {
       .join("");
   }
 }
+
+btnSolve.addEventListener("click", () => {
+  if (!lastNetlist || !lastNetlist.isValid) return;
+
+  resultsSection.style.display = "block";
+  let kclRes = null;
+  let kvlRes = null;
+
+  try {
+    kclRes = solveKCL(lastNetlist);
+    const nodeChips = Array.from(kclRes.nodeVoltages.entries())
+      .map(([id, v]) => `<div class="val-chip"><strong>V<sub>N${id}</sub></strong> = ${v.toFixed(4)} V</div>`)
+      .join("");
+    const eqs = kclRes.equations.map((e) => `<div>${e}</div>`).join("");
+    kclOutput.innerHTML = `
+      <div><strong>Node Voltages:</strong></div>
+      <div class="val-grid">${nodeChips}</div>
+      <div><strong>KCL / MNA Equations:</strong></div>
+      <div class="eq-list">${eqs}</div>
+    `;
+  } catch (err) {
+    kclOutput.innerHTML = `<div class="val-msg">KCL Error: ${err.message}</div>`;
+  }
+
+  try {
+    kvlRes = solveKVL(model, lastNetlist);
+    editor.setMeshOverlays(kvlRes.meshes);
+    editor.render();
+
+    const meshChips = kvlRes.meshes
+      .map((m) => `<div class="val-chip"><strong>I<sub>${m.id}</sub></strong> = ${m.current.toFixed(4)} A (CW)</div>`)
+      .join("");
+    const eqs = kvlRes.equations.map((e) => `<div>${e}</div>`).join("");
+    kvlOutput.innerHTML = `
+      <div><strong>Mesh Currents:</strong></div>
+      <div class="val-grid">${meshChips}</div>
+      <div><strong>KVL Equations:</strong></div>
+      <div class="eq-list">${eqs}</div>
+    `;
+  } catch (err) {
+    editor.setMeshOverlays(null);
+    editor.render();
+    kvlOutput.innerHTML = `<div class="val-msg">KVL Error: ${err.message}</div>`;
+  }
+
+  if (kclRes && kvlRes) {
+    const kvlMap = new Map(kvlRes.branchResults.map((b) => [b.id, b]));
+    const rows = kclRes.branchResults
+      .map((b) => {
+        const kb = kvlMap.get(b.id);
+        const match = kb && Math.abs(b.current - kb.current) < 1e-5;
+        return `
+          <tr>
+            <td><strong>${b.id}</strong></td>
+            <td>N${b.n1} → N${b.n2}</td>
+            <td>${b.voltage.toFixed(4)} V</td>
+            <td>${b.current.toFixed(4)} A</td>
+            <td>${kb ? kb.current.toFixed(4) + " A" : "—"}</td>
+            <td>${b.power.toFixed(4)} W</td>
+            <td class="${match ? "match-ok" : "val-msg"}">${match ? "Match ✓" : "Diff"}</td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    comparisonOutput.innerHTML = `
+      <table class="res-table">
+        <thead>
+          <tr>
+            <th>Element</th>
+            <th>Nodes (p1 → p2)</th>
+            <th>Voltage (V)</th>
+            <th>I (KCL)</th>
+            <th>I (KVL)</th>
+            <th>Power (P = V·I)</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    `;
+  } else {
+    comparisonOutput.innerHTML = `<span style="color: var(--muted);">Both KCL and KVL must succeed to show comparison.</span>`;
+  }
+
+  resultsSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
+});

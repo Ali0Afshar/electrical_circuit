@@ -15,6 +15,7 @@ export class CircuitEditor {
     this.pendingStart = null;
     this.hoverPoint = null;
     this.nodeRepresentatives = null;
+    this.meshOverlays = null;
     this.history = [];
 
     this.width = (model.cols - 1) * CELL + PAD * 2;
@@ -37,6 +38,10 @@ export class CircuitEditor {
 
   setNodeLabels(nodeRepresentatives) {
     this.nodeRepresentatives = nodeRepresentatives;
+  }
+
+  setMeshOverlays(meshes) {
+    this.meshOverlays = meshes;
   }
 
   selectComponent(id) {
@@ -287,6 +292,42 @@ export class CircuitEditor {
           "text-anchor": "middle",
         }, nodeLayer);
         txt.textContent = `N${nodeId}`;
+      }
+    }
+
+    // 2.6 Mesh Current Overlays (Phase 4)
+    if (this.meshOverlays && this.meshOverlays.length > 0) {
+      const meshLayer = this._el("g", { class: "mesh-layer", "pointer-events": "none" }, this.svg);
+      for (const m of this.meshOverlays) {
+        const c = this._gridToPx(m.centroid);
+        // Draw clockwise circular arc + arrow
+        this._el("path", {
+          d: `M ${c.x - 16} ${c.y} A 16 16 0 1 1 ${c.x + 12} ${c.y + 10}`,
+          fill: "none",
+          stroke: "rgba(167, 139, 250, 0.75)",
+          "stroke-width": 2,
+          "stroke-dasharray": "4 2",
+        }, meshLayer);
+        this._el("polygon", {
+          points: `${c.x + 16},${c.y + 6} ${c.x + 9},${c.y + 13} ${c.x + 15},${c.y + 14}`,
+          fill: "#a78bfa",
+        }, meshLayer);
+        const lbl = this._el("text", {
+          x: c.x, y: c.y - 2,
+          fill: "#c4b5fd",
+          "font-size": "11",
+          "font-weight": "700",
+          "text-anchor": "middle",
+        }, meshLayer);
+        lbl.textContent = m.id;
+        const val = this._el("text", {
+          x: c.x, y: c.y + 11,
+          fill: "#e9d5ff",
+          "font-size": "10",
+          "font-weight": "600",
+          "text-anchor": "middle",
+        }, meshLayer);
+        val.textContent = `${m.current.toFixed(2)}A`;
       }
     }
 

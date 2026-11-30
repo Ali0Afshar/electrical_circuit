@@ -349,3 +349,76 @@ svg#circuit-svg {
   flex-direction: column;
   gap: 4px;
 }
+
+/* Phase 3 & 4: Results Section */
+.results-section {
+  padding: 0 14px 24px;
+}
+
+.results-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 14px;
+}
+
+.solver-output {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.86rem;
+}
+
+.eq-list {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-family: monospace;
+  font-size: 0.8rem;
+  color: #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.val-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.val-chip {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-family: monospace;
+  font-size: 0.82rem;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.res-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.res-table th,
+.res-table td {
+  padding: 8px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+.res-table th {
+  color: var(--primary);
+  background: var(--surface-2);
+}
+
+.match-ok {
+  color: var(--accent);
+  font-weight: 700;
+}

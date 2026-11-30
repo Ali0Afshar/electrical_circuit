@@ -13,7 +13,7 @@
   <header class="topbar">
     <div class="brand">
       <h1>DC Circuit Solver (KVL &amp; KCL)</h1>
-      <span class="phase-tag">Phase 2: Netlist &amp; Validation</span>
+      <span class="phase-tag">Phase 3 &amp; 4: KCL &amp; KVL Solvers</span>
     </div>
     <div class="topbar-actions">
       <button class="btn" id="btn-preset">Load 2-Mesh Preset</button>
@@ -68,11 +68,28 @@
       <div class="validation-box" id="validation-box"></div>
       <div class="netlist-box" id="netlist-box"></div>
 
-      <button class="btn primary" id="btn-solve" disabled title="Enabled in Phases 3–5">
-        Solve Circuit (KCL &amp; KVL) — Next Phase
+      <button class="btn primary" id="btn-solve" disabled>
+        Solve Circuit (KCL &amp; KVL)
       </button>
     </aside>
   </main>
+
+  <section class="results-section" id="results-section" style="display: none;">
+    <div class="results-grid">
+      <div class="panel">
+        <div class="panel-title">KCL — Nodal Analysis (MNA)</div>
+        <div id="kcl-output" class="solver-output"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">KVL — Mesh Analysis</div>
+        <div id="kvl-output" class="solver-output"></div>
+      </div>
+    </div>
+    <div class="panel" style="margin-top: 14px;">
+      <div class="panel-title">Branch Verification (KCL vs KVL Comparison)</div>
+      <div class="table-scroll" id="comparison-output"></div>
+    </div>
+  </section>
 
   <script type="module" src="js/app.js"></script>
 </body>
