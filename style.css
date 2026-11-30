@@ -243,7 +243,8 @@ svg#circuit-svg {
   gap: 8px;
 }
 
-.prop-row input {
+.prop-row input,
+.prop-row select {
   width: 110px;
   padding: 5px 8px;
   border-radius: 6px;

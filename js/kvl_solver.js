@@ -190,6 +190,7 @@ export function solveKVL(model, netlist) {
   }
 
   // Map each branch ID -> list of { meshIdx, dir }
+  const branchMap = new Map(netlist.branches.map((b) => [b.id, b]));
   const branchMeshes = new Map();
   for (const br of netlist.branches) {
     branchMeshes.set(br.id, []);
@@ -199,6 +200,31 @@ export function solveKVL(model, netlist) {
       branchMeshes.get(db.branch.id).push({ meshIdx: mIdx, dir: db.dir });
     }
   });
+
+  const addControlledTerm = (row, rhsRef, depBranch, coeffSign) => {
+    const ctrl = branchMap.get(depBranch.ctrlId);
+    const k = depBranch.value;
+    const isCurrentCtrl = depBranch.type === ELEMENT_TYPES.CCVS || depBranch.type === ELEMENT_TYPES.CCCS;
+
+    if (isCurrentCtrl) {
+      const occCtrl = branchMeshes.get(ctrl.id);
+      for (const o of occCtrl) {
+        row[o.meshIdx] += coeffSign * k * o.dir;
+      }
+    } else {
+      // Voltage-controlled (VCVS / VCCS)
+      if (ctrl.type === ELEMENT_TYPES.RESISTOR) {
+        const occCtrl = branchMeshes.get(ctrl.id);
+        for (const o of occCtrl) {
+          row[o.meshIdx] += coeffSign * k * ctrl.value * o.dir;
+        }
+      } else if (ctrl.type === ELEMENT_TYPES.VOLTAGE_SOURCE) {
+        rhsRef.val -= coeffSign * k * ctrl.value;
+      } else {
+        throw new Error(`KVL cannot express V(${ctrl.id}) directly in mesh currents (use KCL instead).`);
+      }
+    }
+  };
 
   // Union-Find on mesh indices for Supermesh grouping
   const parent = Array.from({ length: K }, (_, i) => i);
@@ -214,31 +240,54 @@ export function solveKVL(model, netlist) {
   const equations = [];
   const constrainedGroups = new Set();
 
-  // 1. Current source constraints & Supermesh formation
-  const cSources = netlist.branches.filter((b) => b.type === ELEMENT_TYPES.CURRENT_SOURCE);
+  const cLikeTypes = new Set([
+    ELEMENT_TYPES.CURRENT_SOURCE,
+    ELEMENT_TYPES.VCCS,
+    ELEMENT_TYPES.CCCS,
+  ]);
+
+  // 1. Current source constraints (independent & dependent) & Supermesh formation
+  const cSources = netlist.branches.filter((b) => cLikeTypes.has(b.type));
   for (const cs of cSources) {
     const occ = branchMeshes.get(cs.id);
+    const row = new Array(K).fill(0);
+    const rhsRef = { val: 0 };
+
     if (occ.length === 1) {
       const { meshIdx, dir } = occ[0];
-      const row = new Array(K).fill(0);
       row[meshIdx] = dir;
-      A.push(row);
-      bVec.push(cs.value);
       constrainedGroups.add(find(meshIdx));
+
       const signStr = dir === 1 ? "" : "-";
-      equations.push(`${cs.id}: ${signStr}I_${meshes[meshIdx].id} = ${cs.value} A`);
+      if (cs.type === ELEMENT_TYPES.CURRENT_SOURCE) {
+        rhsRef.val = cs.value;
+        equations.push(`${cs.id}: ${signStr}I_${meshes[meshIdx].id} = ${cs.value} A`);
+      } else {
+        addControlledTerm(row, rhsRef, cs, -1);
+        const varKind = cs.type === ELEMENT_TYPES.VCCS ? "V" : "I";
+        equations.push(`${cs.id}: ${signStr}I_${meshes[meshIdx].id} = ${cs.value}·${varKind}(${cs.ctrlId})`);
+      }
+      A.push(row);
+      bVec.push(rhsRef.val);
     } else if (occ.length === 2) {
       const [o1, o2] = occ;
-      const row = new Array(K).fill(0);
       row[o1.meshIdx] = o1.dir;
       row[o2.meshIdx] = o2.dir;
-      A.push(row);
-      bVec.push(cs.value);
       union(o1.meshIdx, o2.meshIdx);
 
       const t1 = `${o1.dir === 1 ? "" : "-"}I_${meshes[o1.meshIdx].id}`;
       const t2 = `${o2.dir === 1 ? "+ " : "- "}I_${meshes[o2.meshIdx].id}`;
-      equations.push(`${cs.id} (Supermesh): ${t1} ${t2} = ${cs.value} A`);
+
+      if (cs.type === ELEMENT_TYPES.CURRENT_SOURCE) {
+        rhsRef.val = cs.value;
+        equations.push(`${cs.id} (Supermesh): ${t1} ${t2} = ${cs.value} A`);
+      } else {
+        addControlledTerm(row, rhsRef, cs, -1);
+        const varKind = cs.type === ELEMENT_TYPES.VCCS ? "V" : "I";
+        equations.push(`${cs.id} (Supermesh): ${t1} ${t2} = ${cs.value}·${varKind}(${cs.ctrlId})`);
+      }
+      A.push(row);
+      bVec.push(rhsRef.val);
     } else {
       throw new Error(`Current source ${cs.id} is not on a valid mesh boundary.`);
     }
@@ -264,12 +313,12 @@ export function solveKVL(model, netlist) {
 
     const groupSet = new Set(meshIndices);
     const row = new Array(K).fill(0);
-    let rhs = 0;
+    const rhsRef = { val: 0 };
     const eqTerms = [];
 
     for (const mIdx of meshIndices) {
       for (const { branch, dir } of meshes[mIdx].directedBranches) {
-        if (branch.type === ELEMENT_TYPES.CURRENT_SOURCE) continue;
+        if (cLikeTypes.has(branch.type)) continue;
 
         // Skip internal shared edges within the same supermesh
         const occ = branchMeshes.get(branch.id);
@@ -289,14 +338,18 @@ export function solveKVL(model, netlist) {
           }
         } else if (branch.type === ELEMENT_TYPES.VOLTAGE_SOURCE) {
           // Traversing + -> - (dir = +1) is a drop (+V on LHS -> -V on RHS)
-          rhs -= dir * branch.value;
+          rhsRef.val -= dir * branch.value;
           eqTerms.push(`${dir === 1 ? "+" : "-"}${branch.value}`);
+        } else if (branch.type === ELEMENT_TYPES.VCVS || branch.type === ELEMENT_TYPES.CCVS) {
+          addControlledTerm(row, rhsRef, branch, dir);
+          const varKind = branch.type === ELEMENT_TYPES.VCVS ? "V" : "I";
+          eqTerms.push(`${dir === 1 ? "+" : "-"}${branch.value}·${varKind}(${branch.ctrlId})`);
         }
       }
     }
 
     A.push(row);
-    bVec.push(rhs);
+    bVec.push(rhsRef.val);
 
     const label =
       meshIndices.length === 1

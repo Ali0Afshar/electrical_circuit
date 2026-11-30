@@ -1,4 +1,4 @@
-import { ELEMENT_TYPES, ELEMENT_META } from "./models.js";
+import { ELEMENT_TYPES, ELEMENT_META, DEPENDENT_TYPES } from "./models.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const CELL = 60;
@@ -463,6 +463,33 @@ export class CircuitEditor {
       // Arrow pointing p1 -> p2 (+x direction)
       this._el("line", { x1: -9, y1: 0, x2: 7, y2: 0, stroke: "#a78bfa", "stroke-width": 2.2 }, sym);
       this._el("polygon", { points: "10,0 3,-4.5 3,4.5", fill: "#a78bfa" }, sym);
+    } else if (DEPENDENT_TYPES.has(comp.type)) {
+      const r = 18;
+      const isVoltDep = comp.type === ELEMENT_TYPES.VCVS || comp.type === ELEMENT_TYPES.CCVS;
+      const accent = isVoltDep ? "#fb7185" : "#a78bfa";
+      this._el("line", { x1: -half, y1: 0, x2: -r, y2: 0, stroke: strokeColor, "stroke-width": 2.2 }, sym);
+      this._el("line", { x1: r, y1: 0, x2: half, y2: 0, stroke: strokeColor, "stroke-width": 2.2 }, sym);
+      // Diamond (rhombus)
+      this._el("polygon", {
+        points: `0,${-r} ${r},0 0,${r} ${-r},0`,
+        fill: "#0f172a",
+        stroke: isSelected ? "#38bdf8" : accent,
+        "stroke-width": 2.2,
+      }, sym);
+
+      if (isVoltDep) {
+        const plus = this._el("text", {
+          x: -7, y: 4, fill: accent, "font-size": "12", "font-weight": "bold", "text-anchor": "middle",
+        }, sym);
+        plus.textContent = "+";
+        const minus = this._el("text", {
+          x: 7, y: 4, fill: "#94a3b8", "font-size": "13", "font-weight": "bold", "text-anchor": "middle",
+        }, sym);
+        minus.textContent = "−";
+      } else {
+        this._el("line", { x1: -8, y1: 0, x2: 6, y2: 0, stroke: accent, "stroke-width": 2.2 }, sym);
+        this._el("polygon", { points: "9,0 2,-4 2,4", fill: accent }, sym);
+      }
     }
 
     // Label (kept upright, offset perpendicular to segment)
@@ -479,7 +506,12 @@ export class CircuitEditor {
       "text-anchor": isHorizontal ? "middle" : "start",
       direction: "ltr",
     }, g);
-    label.textContent = `${comp.id}: ${comp.value}${meta.unit}`;
+    if (DEPENDENT_TYPES.has(comp.type)) {
+      const ctrlLabel = comp.ctrlId ? `${meta.ctrlType}(${comp.ctrlId})` : "?";
+      label.textContent = `${comp.id}: ${comp.value}·${ctrlLabel}`;
+    } else {
+      label.textContent = `${comp.id}: ${comp.value}${meta.unit}`;
+    }
 
     if (this.branchOverlays && this.branchOverlays.has(comp.id)) {
       const br = this.branchOverlays.get(comp.id);

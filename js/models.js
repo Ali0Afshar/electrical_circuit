@@ -7,9 +7,20 @@ export const ELEMENT_TYPES = {
   RESISTOR: "resistor",
   VOLTAGE_SOURCE: "voltage_source",
   CURRENT_SOURCE: "current_source",
+  VCVS: "vcvs",
+  VCCS: "vccs",
+  CCVS: "ccvs",
+  CCCS: "cccs",
   WIRE: "wire",
   GROUND: "ground",
 };
+
+export const DEPENDENT_TYPES = new Set([
+  ELEMENT_TYPES.VCVS,
+  ELEMENT_TYPES.VCCS,
+  ELEMENT_TYPES.CCVS,
+  ELEMENT_TYPES.CCCS,
+]);
 
 export const ELEMENT_META = {
   [ELEMENT_TYPES.RESISTOR]: {
@@ -32,6 +43,38 @@ export const ELEMENT_META = {
     unit: "A",
     defaultValue: 2,
     twoTerminal: true,
+  },
+  [ELEMENT_TYPES.VCVS]: {
+    label: "VCVS (Dep. V)",
+    prefix: "E",
+    unit: "V/V",
+    defaultValue: 2,
+    twoTerminal: true,
+    ctrlType: "V",
+  },
+  [ELEMENT_TYPES.VCCS]: {
+    label: "VCCS (Dep. I)",
+    prefix: "G",
+    unit: "A/V",
+    defaultValue: 0.5,
+    twoTerminal: true,
+    ctrlType: "V",
+  },
+  [ELEMENT_TYPES.CCVS]: {
+    label: "CCVS (Dep. V)",
+    prefix: "H",
+    unit: "V/A",
+    defaultValue: 4,
+    twoTerminal: true,
+    ctrlType: "I",
+  },
+  [ELEMENT_TYPES.CCCS]: {
+    label: "CCCS (Dep. I)",
+    prefix: "F",
+    unit: "A/A",
+    defaultValue: 2,
+    twoTerminal: true,
+    ctrlType: "I",
   },
   [ELEMENT_TYPES.WIRE]: {
     label: "Wire",
@@ -58,6 +101,10 @@ export class CircuitModel {
       R: 0,
       V: 0,
       I: 0,
+      E: 0,
+      G: 0,
+      H: 0,
+      F: 0,
       W: 0,
       GND: 0,
     };
@@ -69,7 +116,7 @@ export class CircuitModel {
     return `${prefix}${this.counters[prefix]}`;
   }
 
-  addComponent({ type, p1, p2 = null, value = null }) {
+  addComponent({ type, p1, p2 = null, value = null, ctrlId = null }) {
     const meta = ELEMENT_META[type];
     if (!meta) throw new Error(`Unknown element type: ${type}`);
 
@@ -86,16 +133,35 @@ export class CircuitModel {
       if (exists) return null;
     }
 
+    let resolvedCtrlId = ctrlId;
+    if (DEPENDENT_TYPES.has(type) && !resolvedCtrlId) {
+      const candidate = this.components.find(
+        (c) =>
+          c.type === ELEMENT_TYPES.RESISTOR ||
+          c.type === ELEMENT_TYPES.VOLTAGE_SOURCE ||
+          c.type === ELEMENT_TYPES.CURRENT_SOURCE
+      );
+      resolvedCtrlId = candidate ? candidate.id : null;
+    }
+
     const component = {
       id: this.generateId(type),
       type,
       value: value !== null ? Number(value) : meta.defaultValue,
+      ctrlId: DEPENDENT_TYPES.has(type) ? resolvedCtrlId : null,
       p1: { x: p1.x, y: p1.y },
       p2: meta.twoTerminal ? { x: p2.x, y: p2.y } : null,
     };
 
     this.components.push(component);
     return component;
+  }
+
+  updateCtrlId(id, ctrlId) {
+    const comp = this.getById(id);
+    if (!comp || !DEPENDENT_TYPES.has(comp.type)) return false;
+    comp.ctrlId = ctrlId || null;
+    return true;
   }
 
   getById(id) {
@@ -129,7 +195,7 @@ export class CircuitModel {
 
   clear() {
     this.components = [];
-    this.counters = { R: 0, V: 0, I: 0, W: 0, GND: 0 };
+    this.counters = { R: 0, V: 0, I: 0, E: 0, G: 0, H: 0, F: 0, W: 0, GND: 0 };
   }
 
   /**
@@ -169,5 +235,20 @@ export class CircuitModel {
     this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 4, y: 5 }, p2: { x: 7, y: 5 } });
     this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 7, y: 5 }, p2: { x: 10, y: 5 } });
     this.addComponent({ type: ELEMENT_TYPES.GROUND, p1: { x: 4, y: 5 } });
+  }
+
+  /**
+   * Load a 2-mesh DC circuit with a dependent source (CCVS: H1 = 2 * I(R1)).
+   */
+  loadDependentSourcePreset() {
+    this.clear();
+    this.addComponent({ type: ELEMENT_TYPES.VOLTAGE_SOURCE, p1: { x: 2, y: 2 }, p2: { x: 2, y: 5 }, value: 16 });
+    const r1 = this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 2, y: 2 }, p2: { x: 5, y: 2 }, value: 4 });
+    this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 5, y: 2 }, p2: { x: 5, y: 5 }, value: 4 });
+    this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 5, y: 2 }, p2: { x: 8, y: 2 }, value: 2 });
+    this.addComponent({ type: ELEMENT_TYPES.CCVS, p1: { x: 8, y: 2 }, p2: { x: 8, y: 5 }, value: 2, ctrlId: r1.id });
+    this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 2, y: 5 }, p2: { x: 5, y: 5 } });
+    this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 5, y: 5 }, p2: { x: 8, y: 5 } });
+    this.addComponent({ type: ELEMENT_TYPES.GROUND, p1: { x: 5, y: 5 } });
   }
 }

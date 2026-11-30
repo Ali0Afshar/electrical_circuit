@@ -1,4 +1,4 @@
-import { CircuitModel, ELEMENT_TYPES, ELEMENT_META } from "./models.js";
+import { CircuitModel, ELEMENT_TYPES, ELEMENT_META, DEPENDENT_TYPES } from "./models.js";
 import { CircuitEditor } from "./editor.js";
 import { extractNetlist } from "./netlist.js";
 import { solveKCL } from "./kcl_solver.js";
@@ -56,6 +56,15 @@ document.getElementById("btn-preset-3m").addEventListener("click", () => {
   updateUI();
 });
 
+document.getElementById("btn-preset-dep").addEventListener("click", () => {
+  editor.saveHistory();
+  model.loadDependentSourcePreset();
+  editor.selectedId = null;
+  editor.pendingStart = null;
+  editor.render();
+  updateUI();
+});
+
 document.getElementById("btn-undo").addEventListener("click", () => {
   editor.undo();
 });
@@ -76,6 +85,10 @@ function updateUI() {
     resistor: "Resistor mode: click two grid points (horizontal or vertical).",
     voltage_source: "Voltage Source mode: first click is (+), second click is (−).",
     current_source: "Current Source mode: current flows from first click to second click.",
+    vcvs: "VCVS mode: first click is (+), second click is (−). Select controlling element in Inspector.",
+    vccs: "VCCS mode: current flows from first click to second click. Select controlling element in Inspector.",
+    ccvs: "CCVS mode: first click is (+), second click is (−). Select controlling element in Inspector.",
+    cccs: "CCCS mode: current flows from first click to second click. Select controlling element in Inspector.",
     wire: "Wire mode: connect two grid points.",
     ground: "Ground mode: click any grid point to place GND.",
     delete: "Delete mode: click any component to remove it.",
@@ -91,14 +104,38 @@ function updateUI() {
   } else {
     const meta = ELEMENT_META[selected.type];
     const hasValue = selected.type !== ELEMENT_TYPES.WIRE && selected.type !== ELEMENT_TYPES.GROUND;
-    const canFlip = selected.type === ELEMENT_TYPES.VOLTAGE_SOURCE || selected.type === ELEMENT_TYPES.CURRENT_SOURCE;
+    const isDep = DEPENDENT_TYPES.has(selected.type);
+    const canFlip =
+      selected.type === ELEMENT_TYPES.VOLTAGE_SOURCE ||
+      selected.type === ELEMENT_TYPES.CURRENT_SOURCE ||
+      isDep;
+
+    const ctrlCandidates = model.components.filter(
+      (c) =>
+        c.id !== selected.id &&
+        (c.type === ELEMENT_TYPES.RESISTOR ||
+          c.type === ELEMENT_TYPES.VOLTAGE_SOURCE ||
+          c.type === ELEMENT_TYPES.CURRENT_SOURCE)
+    );
+    const ctrlOptions = [
+      `<option value="">-- Select --</option>`,
+      ...ctrlCandidates.map(
+        (c) => `<option value="${c.id}" ${c.id === selected.ctrlId ? "selected" : ""}>${meta.ctrlType}(${c.id})</option>`
+      ),
+    ].join("");
 
     propBox.innerHTML = `
       <div class="prop-row"><strong>ID:</strong> <span>${selected.id} (${meta.label})</span></div>
       ${hasValue ? `
         <div class="prop-row">
-          <label for="prop-val"><strong>Value (${meta.unit}):</strong></label>
+          <label for="prop-val"><strong>${isDep ? "Gain" : "Value"} (${meta.unit}):</strong></label>
           <input id="prop-val" type="number" step="any" value="${selected.value}" />
+        </div>
+      ` : ""}
+      ${isDep ? `
+        <div class="prop-row">
+          <label for="prop-ctrl"><strong>Controlled By:</strong></label>
+          <select id="prop-ctrl">${ctrlOptions}</select>
         </div>
       ` : ""}
       <div style="display:flex; gap:8px; margin-top:4px; flex-wrap:wrap;">
@@ -112,6 +149,16 @@ function updateUI() {
       valInput.addEventListener("change", () => {
         editor.saveHistory();
         model.updateValue(selected.id, valInput.value);
+        editor.render();
+        updateUI();
+      });
+    }
+
+    if (isDep) {
+      const ctrlSelect = document.getElementById("prop-ctrl");
+      ctrlSelect.addEventListener("change", () => {
+        editor.saveHistory();
+        model.updateCtrlId(selected.id, ctrlSelect.value);
         editor.render();
         updateUI();
       });
@@ -144,7 +191,11 @@ function updateUI() {
       const li = document.createElement("li");
       if (comp.id === editor.selectedId) li.classList.add("active");
 
-      const valStr = meta.unit ? `${comp.value}${meta.unit}` : meta.label;
+      const valStr = DEPENDENT_TYPES.has(comp.type)
+        ? `${comp.value}·${meta.ctrlType}(${comp.ctrlId || "?"})`
+        : meta.unit
+          ? `${comp.value}${meta.unit}`
+          : meta.label;
       const coordStr = comp.p2
         ? `(${comp.p1.x},${comp.p1.y})→(${comp.p2.x},${comp.p2.y})`
         : `(${comp.p1.x},${comp.p1.y})`;

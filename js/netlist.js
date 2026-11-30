@@ -1,4 +1,4 @@
-import { ELEMENT_TYPES } from "./models.js";
+import { ELEMENT_TYPES, DEPENDENT_TYPES } from "./models.js";
 
 /**
  * Phase 2: Netlist Extraction & Topology Validation
@@ -133,6 +133,7 @@ export function extractNetlist(model) {
       id: comp.id,
       type: comp.type,
       value: comp.value,
+      ctrlId: comp.ctrlId || null,
       n1,
       n2,
       p1: comp.p1,
@@ -162,7 +163,8 @@ export function extractNetlist(model) {
     errors.push("Missing Ground (GND) reference node.");
   }
 
-  // Check resistor values and short-circuited elements
+  // Check resistor values, dependent source targets, and short-circuited elements
+  const branchIdSet = new Set(branches.map((b) => b.id));
   const nodeDegree = new Map();
   for (const b of branches) {
     nodeDegree.set(b.n1, (nodeDegree.get(b.n1) || 0) + 1);
@@ -172,8 +174,20 @@ export function extractNetlist(model) {
       errors.push(`${b.id} must have a resistance greater than 0 Ω.`);
     }
 
+    if (DEPENDENT_TYPES.has(b.type)) {
+      if (!b.ctrlId || !branchIdSet.has(b.ctrlId)) {
+        errors.push(`Dependent source ${b.id} requires a valid controlling element.`);
+      } else if (b.ctrlId === b.id) {
+        errors.push(`Dependent source ${b.id} cannot control itself.`);
+      }
+    }
+
     if (b.n1 === b.n2) {
-      if (b.type === ELEMENT_TYPES.VOLTAGE_SOURCE && b.value !== 0) {
+      const isVoltageSrc =
+        b.type === ELEMENT_TYPES.VOLTAGE_SOURCE ||
+        b.type === ELEMENT_TYPES.VCVS ||
+        b.type === ELEMENT_TYPES.CCVS;
+      if (isVoltageSrc && b.value !== 0) {
         errors.push(`Short-circuited voltage source ${b.id} (both terminals on Node ${b.n1}).`);
       } else {
         warnings.push(`${b.id} has both terminals connected to Node ${b.n1}.`);
