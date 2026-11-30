@@ -422,3 +422,26 @@ svg#circuit-svg {
   color: var(--accent);
   font-weight: 700;
 }
+
+details.matrix-details {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+}
+
+details.matrix-details summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+details.matrix-details pre {
+  margin-top: 8px;
+  font-family: monospace;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+  overflow-x: auto;
+  line-height: 1.5;
+}

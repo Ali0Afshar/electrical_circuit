@@ -16,6 +16,7 @@ export class CircuitEditor {
     this.hoverPoint = null;
     this.nodeRepresentatives = null;
     this.meshOverlays = null;
+    this.branchOverlays = null;
     this.history = [];
 
     this.width = (model.cols - 1) * CELL + PAD * 2;
@@ -42,6 +43,10 @@ export class CircuitEditor {
 
   setMeshOverlays(meshes) {
     this.meshOverlays = meshes;
+  }
+
+  setBranchOverlays(branchResults) {
+    this.branchOverlays = branchResults ? new Map(branchResults.map((b) => [b.id, b])) : null;
   }
 
   selectComponent(id) {
@@ -475,5 +480,19 @@ export class CircuitEditor {
       direction: "ltr",
     }, g);
     label.textContent = `${comp.id}: ${comp.value}${meta.unit}`;
+
+    if (this.branchOverlays && this.branchOverlays.has(comp.id)) {
+      const br = this.branchOverlays.get(comp.id);
+      const resTxt = this._el("text", {
+        x: lx,
+        y: ly + 13,
+        fill: "#34d399",
+        "font-size": "10.5",
+        "font-weight": "600",
+        "text-anchor": isHorizontal ? "middle" : "start",
+        direction: "ltr",
+      }, g);
+      resTxt.textContent = `${br.current.toFixed(2)}A | ${br.voltage.toFixed(2)}V`;
+    }
   }
 }

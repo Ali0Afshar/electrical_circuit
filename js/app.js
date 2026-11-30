@@ -38,9 +38,18 @@ toolBtns.forEach((btn) => {
   });
 });
 
-document.getElementById("btn-preset").addEventListener("click", () => {
+document.getElementById("btn-preset-2m").addEventListener("click", () => {
   editor.saveHistory();
   model.loadTwoMeshPreset();
+  editor.selectedId = null;
+  editor.pendingStart = null;
+  editor.render();
+  updateUI();
+});
+
+document.getElementById("btn-preset-3m").addEventListener("click", () => {
+  editor.saveHistory();
+  model.loadThreeMeshSupermeshPreset();
   editor.selectedId = null;
   editor.pendingStart = null;
   editor.render();
@@ -160,6 +169,7 @@ function updateUI() {
   btnSolve.disabled = !netlist.isValid;
   editor.setNodeLabels(netlist.nodeRepresentatives);
   editor.setMeshOverlays(null);
+  editor.setBranchOverlays(null);
   resultsSection.style.display = "none";
   editor.render();
 
@@ -188,6 +198,20 @@ function updateUI() {
   }
 }
 
+function formatMatrixBlock(matrix) {
+  const { A, b, labels } = matrix;
+  const rows = A.map((row, i) => {
+    const rStr = row.map((v) => v.toFixed(3).padStart(7, " ")).join(" ");
+    return `[ ${rStr} ] [ ${labels[i].padEnd(5, " ")} ] = [ ${b[i].toFixed(3).padStart(7, " ")} ]`;
+  });
+  return `
+    <details class="matrix-details">
+      <summary>Show System Matrix (Ax = b)</summary>
+      <pre>${rows.join("\n")}</pre>
+    </details>
+  `;
+}
+
 btnSolve.addEventListener("click", () => {
   if (!lastNetlist || !lastNetlist.isValid) return;
 
@@ -197,6 +221,7 @@ btnSolve.addEventListener("click", () => {
 
   try {
     kclRes = solveKCL(lastNetlist);
+    editor.setBranchOverlays(kclRes.branchResults);
     const nodeChips = Array.from(kclRes.nodeVoltages.entries())
       .map(([id, v]) => `<div class="val-chip"><strong>V<sub>N${id}</sub></strong> = ${v.toFixed(4)} V</div>`)
       .join("");
@@ -206,8 +231,10 @@ btnSolve.addEventListener("click", () => {
       <div class="val-grid">${nodeChips}</div>
       <div><strong>KCL / MNA Equations:</strong></div>
       <div class="eq-list">${eqs}</div>
+      ${formatMatrixBlock(kclRes.matrix)}
     `;
   } catch (err) {
+    editor.setBranchOverlays(null);
     kclOutput.innerHTML = `<div class="val-msg">KCL Error: ${err.message}</div>`;
   }
 
@@ -225,6 +252,7 @@ btnSolve.addEventListener("click", () => {
       <div class="val-grid">${meshChips}</div>
       <div><strong>KVL Equations:</strong></div>
       <div class="eq-list">${eqs}</div>
+      ${formatMatrixBlock(kvlRes.matrix)}
     `;
   } catch (err) {
     editor.setMeshOverlays(null);

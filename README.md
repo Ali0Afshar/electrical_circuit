@@ -2,12 +2,13 @@
 
 An interactive web-based electrical circuit editor and solver for **DC resistive (order-0)** circuits, built with vanilla HTML, CSS, and JavaScript (SVG).
 
-## Features (In Progress)
-- **Phase 0 & 1**: Grid-based SVG circuit editor (`Resistor`, `Voltage Source`, `Current Source`, `Wire`, `Ground`), value editing, polarity flipping, undo, and 2-mesh preset.
-- **Phase 2**: Netlist extraction (Union-Find node merging) and topology validation.
-- **Phase 3**: KCL / Modified Nodal Analysis (MNA) solver (coming next).
-- **Phase 4**: KVL / Mesh Analysis solver (coming next).
-- **Phase 5**: Step-by-step equation display and circuit overlay (coming next).
+## Features
+- **Interactive Grid Editor**: Place `Resistor`, `Voltage Source`, `Current Source`, `Wire`, and `Ground (GND)` on a `12×8` snap-to-grid SVG canvas. Edit values, flip source polarity, delete, and undo.
+- **Netlist Extraction & Validation**: Uses Union-Find (including T-junction wire splitting) to identify electrical nodes (`N0`, `N1`, ...), and validates against missing ground, open circuits, zero resistance, and shorted voltage sources.
+- **KCL Solver (Modified Nodal Analysis)**: Solves node voltages and voltage-source currents, generating readable KCL equations and the `Ax = b` system matrix.
+- **KVL Solver (Planar Mesh Analysis)**: Automatically extracts clockwise inner meshes via 2D planar face traversal, handles **Supermeshes** for shared current sources, and generates readable KVL equations and system matrix.
+- **Cross-Verification**: Side-by-side branch comparison table confirming KCL and KVL yield identical branch currents, voltages, and power.
+- **Built-in Presets**: 2-Mesh Basic circuit and 3-Mesh Supermesh circuit.
 
 ## Running Locally
 Because the project uses ES Modules (`type="module"`), serve it over HTTP:

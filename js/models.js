@@ -148,4 +148,26 @@ export class CircuitModel {
     this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 5, y: 5 }, p2: { x: 8, y: 5 } });
     this.addComponent({ type: ELEMENT_TYPES.GROUND, p1: { x: 5, y: 5 } });
   }
+
+  /**
+   * Load a 3-mesh DC circuit with a shared current source (Supermesh demo).
+   */
+  loadThreeMeshSupermeshPreset() {
+    this.clear();
+    // Mesh 1 (left): x=1..4, y=2..5 | Mesh 2 (middle): x=4..7, y=2..5 | Mesh 3 (right): x=7..10, y=2..5
+    this.addComponent({ type: ELEMENT_TYPES.VOLTAGE_SOURCE, p1: { x: 1, y: 2 }, p2: { x: 1, y: 5 }, value: 24 });
+    this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 1, y: 2 }, p2: { x: 4, y: 2 }, value: 4 });
+    // Shared current source between Mesh 1 and Mesh 2 (Supermesh!)
+    this.addComponent({ type: ELEMENT_TYPES.CURRENT_SOURCE, p1: { x: 4, y: 5 }, p2: { x: 4, y: 2 }, value: 3 });
+    this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 4, y: 2 }, p2: { x: 7, y: 2 }, value: 6 });
+    this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 7, y: 2 }, p2: { x: 7, y: 5 }, value: 12 });
+    this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 7, y: 2 }, p2: { x: 10, y: 2 }, value: 3 });
+    this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 10, y: 2 }, p2: { x: 10, y: 5 }, value: 6 });
+
+    // Bottom return rail
+    this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 1, y: 5 }, p2: { x: 4, y: 5 } });
+    this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 4, y: 5 }, p2: { x: 7, y: 5 } });
+    this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 7, y: 5 }, p2: { x: 10, y: 5 } });
+    this.addComponent({ type: ELEMENT_TYPES.GROUND, p1: { x: 4, y: 5 } });
+  }
 }
