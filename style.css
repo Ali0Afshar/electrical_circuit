@@ -291,3 +291,61 @@ svg#circuit-svg {
   color: var(--muted);
   direction: ltr;
 }
+
+/* Phase 2: Validation & Netlist */
+.validation-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 0.82rem;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 0.78rem;
+  width: fit-content;
+}
+
+.status-badge.valid {
+  background: rgba(52, 211, 153, 0.14);
+  color: var(--accent);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.status-badge.invalid {
+  background: rgba(251, 113, 133, 0.14);
+  color: var(--danger);
+  border: 1px solid rgba(251, 113, 133, 0.35);
+}
+
+.val-msg {
+  color: var(--danger);
+  line-height: 1.45;
+}
+
+.val-warn {
+  color: var(--warn);
+  line-height: 1.45;
+}
+
+.netlist-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-family: monospace;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+  max-height: 150px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

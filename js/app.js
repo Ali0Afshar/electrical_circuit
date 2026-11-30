@@ -1,5 +1,6 @@
 import { CircuitModel, ELEMENT_TYPES, ELEMENT_META } from "./models.js";
 import { CircuitEditor } from "./editor.js";
+import { extractNetlist } from "./netlist.js";
 
 const model = new CircuitModel(12, 8);
 const svgEl = document.getElementById("circuit-svg");
@@ -9,6 +10,8 @@ const statusText = document.getElementById("status-text");
 const countText = document.getElementById("count-text");
 const propBox = document.getElementById("prop-box");
 const compListEl = document.getElementById("comp-list");
+const validationBox = document.getElementById("validation-box");
+const netlistBox = document.getElementById("netlist-box");
 
 const editor = new CircuitEditor(svgEl, model, updateUI);
 
@@ -117,29 +120,57 @@ function updateUI() {
   compListEl.innerHTML = "";
   if (model.components.length === 0) {
     compListEl.innerHTML = `<li style="color: var(--muted); cursor: default;">Circuit is empty</li>`;
-    return;
+  } else {
+    model.components.forEach((comp) => {
+      const meta = ELEMENT_META[comp.type];
+      const li = document.createElement("li");
+      if (comp.id === editor.selectedId) li.classList.add("active");
+
+      const valStr = meta.unit ? `${comp.value}${meta.unit}` : meta.label;
+      const coordStr = comp.p2
+        ? `(${comp.p1.x},${comp.p1.y})→(${comp.p2.x},${comp.p2.y})`
+        : `(${comp.p1.x},${comp.p1.y})`;
+
+      li.innerHTML = `
+        <span><strong>${comp.id}</strong>: ${valStr}</span>
+        <span class="coords">${coordStr}</span>
+      `;
+      li.addEventListener("click", () => {
+        toolBtns.forEach((b) => b.classList.remove("active"));
+        document.querySelector('.tool-btn[data-tool="select"]').classList.add("active");
+        editor.activeTool = "select";
+        editor.selectComponent(comp.id);
+      });
+      compListEl.appendChild(li);
+    });
   }
 
-  model.components.forEach((comp) => {
-    const meta = ELEMENT_META[comp.type];
-    const li = document.createElement("li");
-    if (comp.id === editor.selectedId) li.classList.add("active");
+  // Phase 2: Netlist extraction & validation
+  const netlist = extractNetlist(model);
+  editor.setNodeLabels(netlist.nodeRepresentatives);
+  editor.render();
 
-    const valStr = meta.unit ? `${comp.value}${meta.unit}` : meta.label;
-    const coordStr = comp.p2
-      ? `(${comp.p1.x},${comp.p1.y})→(${comp.p2.x},${comp.p2.y})`
-      : `(${comp.p1.x},${comp.p1.y})`;
+  let valHtml = netlist.isValid
+    ? `<span class="status-badge valid">Valid Circuit ✓ (${netlist.nodeIds.length} nodes, ${netlist.branches.length} branches)</span>`
+    : `<span class="status-badge invalid">Invalid Circuit ✕</span>`;
 
-    li.innerHTML = `
-      <span><strong>${comp.id}</strong>: ${valStr}</span>
-      <span class="coords">${coordStr}</span>
-    `;
-    li.addEventListener("click", () => {
-      toolBtns.forEach((b) => b.classList.remove("active"));
-      document.querySelector('.tool-btn[data-tool="select"]').classList.add("active");
-      editor.activeTool = "select";
-      editor.selectComponent(comp.id);
-    });
-    compListEl.appendChild(li);
-  });
+  for (const err of netlist.errors) {
+    valHtml += `<div class="val-msg">• ${err}</div>`;
+  }
+  for (const warn of netlist.warnings) {
+    valHtml += `<div class="val-warn">⚠ ${warn}</div>`;
+  }
+  validationBox.innerHTML = valHtml;
+
+  if (netlist.branches.length === 0) {
+    netlistBox.innerHTML = `<span style="color: var(--muted);">No branches extracted</span>`;
+  } else {
+    netlistBox.innerHTML = netlist.branches
+      .map((b) => {
+        const meta = ELEMENT_META[b.type];
+        const pol = b.type === ELEMENT_TYPES.VOLTAGE_SOURCE ? "(+→−)" : b.type === ELEMENT_TYPES.CURRENT_SOURCE ? "(→)" : "";
+        return `<div><strong>${b.id}</strong>: N${b.n1} — N${b.n2} ${pol} = ${b.value}${meta.unit}</div>`;
+      })
+      .join("");
+  }
 }

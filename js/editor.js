@@ -14,6 +14,7 @@ export class CircuitEditor {
     this.selectedId = null;
     this.pendingStart = null;
     this.hoverPoint = null;
+    this.nodeRepresentatives = null;
     this.history = [];
 
     this.width = (model.cols - 1) * CELL + PAD * 2;
@@ -32,6 +33,10 @@ export class CircuitEditor {
     }
     this.render();
     this._notify();
+  }
+
+  setNodeLabels(nodeRepresentatives) {
+    this.nodeRepresentatives = nodeRepresentatives;
   }
 
   selectComponent(id) {
@@ -258,6 +263,31 @@ export class CircuitEditor {
 
     for (const comp of ordered) {
       this._drawComponent(comp, compLayer, comp.id === this.selectedId);
+    }
+
+    // 2.5 Node ID badges (Phase 2)
+    if (this.nodeRepresentatives) {
+      const nodeLayer = this._el("g", { class: "nodes-layer", "pointer-events": "none" }, this.svg);
+      for (const [nodeId, pt] of this.nodeRepresentatives.entries()) {
+        const px = this._gridToPx(pt);
+        const bx = px.x - 14;
+        const by = px.y - 16;
+        const isGnd = nodeId === 0;
+        this._el("rect", {
+          x: bx - 10, y: by - 9, width: 20, height: 15, rx: 4,
+          fill: isGnd ? "rgba(52, 211, 153, 0.2)" : "rgba(56, 189, 248, 0.2)",
+          stroke: isGnd ? "#34d399" : "#38bdf8",
+          "stroke-width": 1,
+        }, nodeLayer);
+        const txt = this._el("text", {
+          x: bx, y: by + 2,
+          fill: isGnd ? "#34d399" : "#38bdf8",
+          "font-size": "9.5",
+          "font-weight": "700",
+          "text-anchor": "middle",
+        }, nodeLayer);
+        txt.textContent = `N${nodeId}`;
+      }
     }
 
     // 3. Pending placement preview

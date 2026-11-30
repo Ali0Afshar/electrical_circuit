@@ -13,7 +13,7 @@
   <header class="topbar">
     <div class="brand">
       <h1>DC Circuit Solver (KVL &amp; KCL)</h1>
-      <span class="phase-tag">Phase 0 &amp; 1: Data Model &amp; Editor</span>
+      <span class="phase-tag">Phase 2: Netlist &amp; Validation</span>
     </div>
     <div class="topbar-actions">
       <button class="btn" id="btn-preset">Load 2-Mesh Preset</button>
@@ -61,10 +61,14 @@
       <div class="panel-title">Selected Component</div>
       <div class="prop-box" id="prop-box"></div>
 
-      <div class="panel-title">Component List (Data Model)</div>
+      <div class="panel-title">Component List</div>
       <ul class="comp-list" id="comp-list"></ul>
 
-      <button class="btn primary" id="btn-solve" disabled title="Enabled in Phases 2–5">
+      <div class="panel-title">Netlist &amp; Validation</div>
+      <div class="validation-box" id="validation-box"></div>
+      <div class="netlist-box" id="netlist-box"></div>
+
+      <button class="btn primary" id="btn-solve" disabled title="Enabled in Phases 3–5">
         Solve Circuit (KCL &amp; KVL) — Next Phase
       </button>
     </aside>
