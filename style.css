@@ -464,6 +464,14 @@ details.matrix-details pre {
   box-shadow: 0 0 16px rgba(56, 189, 248, 0.25);
 }
 
+.tool-btn[draggable="true"] {
+  cursor: grab;
+}
+
+.tool-btn[draggable="true"]:active {
+  cursor: grabbing;
+}
+
 .tool-btn kbd {
   font-family: monospace;
   font-size: 0.72rem;

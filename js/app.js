@@ -45,6 +45,18 @@ function activateTool(tool) {
 
 toolBtns.forEach((btn) => {
   btn.addEventListener("click", () => activateTool(btn.dataset.tool));
+  if (btn.getAttribute("draggable") === "true") {
+    btn.addEventListener("dragstart", (e) => {
+      const tool = btn.dataset.tool;
+      e.dataTransfer.setData("text/plain", tool);
+      e.dataTransfer.effectAllowed = "copy";
+      editor.setExternalDragTool(tool);
+    });
+    btn.addEventListener("dragend", () => {
+      editor.setExternalDragTool(null);
+      editor.render();
+    });
+  }
 });
 
 presetSelect.addEventListener("change", () => {
@@ -194,6 +206,7 @@ function updateUI() {
         </div>
       ` : ""}
       <div style="display:flex; gap:8px; margin-top:4px; flex-wrap:wrap;">
+        ${selected.p2 ? `<button class="btn" id="btn-rotate" style="flex:1; justify-content:center;">↻ Rotate 90°</button>` : ""}
         ${canFlip ? `<button class="btn" id="btn-flip" style="flex:1; justify-content:center;">⇄ Flip Polarity</button>` : ""}
         <button class="btn danger" id="btn-del-sel" style="flex:1; justify-content:center;">🗑 Delete</button>
       </div>
@@ -214,6 +227,15 @@ function updateUI() {
       ctrlSelect.addEventListener("change", () => {
         editor.saveHistory();
         model.updateCtrlId(selected.id, ctrlSelect.value);
+        editor.render();
+        updateUI();
+      });
+    }
+
+    if (selected.p2) {
+      document.getElementById("btn-rotate").addEventListener("click", () => {
+        editor.saveHistory();
+        model.rotateComponent(selected.id);
         editor.render();
         updateUI();
       });

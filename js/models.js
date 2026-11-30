@@ -186,6 +186,37 @@ export class CircuitModel {
     return true;
   }
 
+  updateEndpoints(id, p1, p2) {
+    const comp = this.getById(id);
+    if (!comp) return false;
+    if (comp.p2 && p1.x === p2.x && p1.y === p2.y) return false;
+    comp.p1 = { x: p1.x, y: p1.y };
+    if (comp.p2) {
+      comp.p2 = { x: p2.x, y: p2.y };
+    }
+    return true;
+  }
+
+  rotateComponent(id) {
+    const comp = this.getById(id);
+    if (!comp || !comp.p2) return false;
+    const dx = comp.p2.x - comp.p1.x;
+    const dy = comp.p2.y - comp.p1.y;
+    // Rotate 90 deg clockwise around p1: (dx, dy) -> (-dy, dx)
+    let nx = comp.p1.x - dy;
+    let ny = comp.p1.y + dx;
+    if (nx < 0 || nx >= this.cols || ny < 0 || ny >= this.rows) {
+      // Try counter-clockwise if out of bounds
+      nx = comp.p1.x + dy;
+      ny = comp.p1.y - dx;
+    }
+    if (nx < 0 || nx >= this.cols || ny < 0 || ny >= this.rows) {
+      return false;
+    }
+    comp.p2 = { x: nx, y: ny };
+    return true;
+  }
+
   removeById(id) {
     const idx = this.components.findIndex((c) => c.id === id);
     if (idx === -1) return false;

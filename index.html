@@ -32,26 +32,29 @@
     <aside class="panel toolbar-panel">
       <div class="panel-title">Components</div>
       <div class="tool-list">
-        <button class="tool-btn" data-tool="select"><span>🖱️ Select / Edit</span><kbd>S</kbd></button>
-        <button class="tool-btn active" data-tool="resistor"><span>⚡ Resistor (R)</span><kbd>R</kbd></button>
-        <button class="tool-btn" data-tool="voltage_source"><span>🔋 Voltage (V)</span><kbd>V</kbd></button>
-        <button class="tool-btn" data-tool="current_source"><span>➡️ Current (I)</span><kbd>I</kbd></button>
-        <button class="tool-btn" data-tool="wire"><span>➖ Wire</span><kbd>W</kbd></button>
-        <button class="tool-btn" data-tool="ground"><span>⏚ Ground</span><kbd>G</kbd></button>
+        <button class="tool-btn" data-tool="select"><span>🖱️ Select / Move</span><kbd>S</kbd></button>
+        <button class="tool-btn active" data-tool="resistor" draggable="true"><span>⚡ Resistor (R)</span><kbd>R</kbd></button>
+        <button class="tool-btn" data-tool="voltage_source" draggable="true"><span>🔋 Voltage (V)</span><kbd>V</kbd></button>
+        <button class="tool-btn" data-tool="current_source" draggable="true"><span>➡️ Current (I)</span><kbd>I</kbd></button>
+        <button class="tool-btn" data-tool="wire" draggable="true"><span>➖ Wire</span><kbd>W</kbd></button>
+        <button class="tool-btn" data-tool="ground" draggable="true"><span>⏚ Ground</span><kbd>G</kbd></button>
       </div>
 
       <div class="panel-title" style="margin-top: 4px;">Dependent Sources</div>
       <div class="tool-list">
-        <button class="tool-btn" data-tool="vcvs"><span>💎 VCVS (E)</span><kbd>1</kbd></button>
-        <button class="tool-btn" data-tool="vccs"><span>💎 VCCS (G)</span><kbd>2</kbd></button>
-        <button class="tool-btn" data-tool="ccvs"><span>💎 CCVS (H)</span><kbd>3</kbd></button>
-        <button class="tool-btn" data-tool="cccs"><span>💎 CCCS (F)</span><kbd>4</kbd></button>
+        <button class="tool-btn" data-tool="vcvs" draggable="true"><span>💎 VCVS (E)</span><kbd>1</kbd></button>
+        <button class="tool-btn" data-tool="vccs" draggable="true"><span>💎 VCCS (G)</span><kbd>2</kbd></button>
+        <button class="tool-btn" data-tool="ccvs" draggable="true"><span>💎 CCVS (H)</span><kbd>3</kbd></button>
+        <button class="tool-btn" data-tool="cccs" draggable="true"><span>💎 CCCS (F)</span><kbd>4</kbd></button>
       </div>
 
       <button class="tool-btn danger-tool" data-tool="delete" style="margin-top: 4px;"><span>🗑️ Delete</span><kbd>D</kbd></button>
 
       <div class="hint-box">
-        <strong>Tips:</strong> Drag between two grid dots (or click start &amp; end) to place. <strong>Double-click</strong> any element to edit it.
+        <strong>Tips:</strong><br />
+        • <strong>Drag &amp; drop</strong> any component onto the grid.<br />
+        • In <strong>Select</strong> mode, drag elements to move or drag blue dots to resize/rotate.<br />
+        • <strong>Double-click</strong> any element to edit.
       </div>
     </aside>
 

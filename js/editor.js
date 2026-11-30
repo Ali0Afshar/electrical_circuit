@@ -21,6 +21,9 @@ export class CircuitEditor {
     this.dragStart = null;
     this.isDragging = false;
     this.justDragged = false;
+    this.editDrag = null;
+    this.externalDragTool = null;
+    this.dropPreview = null;
     this.history = [];
 
     this.width = (model.cols - 1) * CELL + PAD * 2;
@@ -62,6 +65,28 @@ export class CircuitEditor {
         branches: new Set(highlight.branches || []),
       };
     }
+  }
+
+  setExternalDragTool(tool) {
+    this.externalDragTool = tool;
+    this.dropPreview = null;
+  }
+
+  _computeDropPlacement(tool, pt) {
+    if (!pt || !tool) return null;
+    if (tool === ELEMENT_TYPES.GROUND) {
+      return { p1: pt, p2: null };
+    }
+    let x1 = pt.x - 1;
+    let x2 = pt.x + 1;
+    if (x1 < 0) {
+      x1 = 0;
+      x2 = 2;
+    } else if (x2 >= this.model.cols) {
+      x2 = this.model.cols - 1;
+      x1 = x2 - 2;
+    }
+    return { p1: { x: x1, y: pt.y }, p2: { x: x2, y: pt.y } };
   }
 
   selectComponent(id) {
@@ -126,8 +151,49 @@ export class CircuitEditor {
   _bindEvents() {
     this.svg.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
+
+      // In Select mode: check endpoint handle drag or component body move drag
+      if (this.activeTool === "select") {
+        const handleEl = e.target.closest("[data-handle]");
+        if (handleEl && this.selectedId) {
+          const comp = this.model.getById(this.selectedId);
+          if (comp && comp.p2) {
+            this.editDrag = {
+              mode: "handle",
+              id: comp.id,
+              handle: handleEl.getAttribute("data-handle"),
+              origP1: { ...comp.p1 },
+              origP2: { ...comp.p2 },
+              saved: false,
+            };
+            return;
+          }
+        }
+
+        const compGroup = e.target.closest("[data-comp-id]");
+        const pt = this._pxToGrid(e.clientX, e.clientY);
+        if (compGroup && pt) {
+          const compId = compGroup.getAttribute("data-comp-id");
+          const comp = this.model.getById(compId);
+          if (comp) {
+            this.selectedId = compId;
+            this.editDrag = {
+              mode: "move",
+              id: compId,
+              startPt: pt,
+              origP1: { ...comp.p1 },
+              origP2: comp.p2 ? { ...comp.p2 } : null,
+              saved: false,
+            };
+            this.render();
+            this._notify();
+            return;
+          }
+        }
+        return;
+      }
+
       if (
-        this.activeTool === "select" ||
         this.activeTool === "delete" ||
         this.activeTool === ELEMENT_TYPES.GROUND ||
         this.pendingStart
@@ -143,6 +209,52 @@ export class CircuitEditor {
 
     this.svg.addEventListener("mousemove", (e) => {
       const pt = this._pxToGrid(e.clientX, e.clientY);
+
+      if (this.editDrag && pt) {
+        const comp = this.model.getById(this.editDrag.id);
+        if (!comp) return;
+
+        if (this.editDrag.mode === "move") {
+          let dx = pt.x - this.editDrag.startPt.x;
+          let dy = pt.y - this.editDrag.startPt.y;
+          const minX = this.editDrag.origP2 ? Math.min(this.editDrag.origP1.x, this.editDrag.origP2.x) : this.editDrag.origP1.x;
+          const maxX = this.editDrag.origP2 ? Math.max(this.editDrag.origP1.x, this.editDrag.origP2.x) : this.editDrag.origP1.x;
+          const minY = this.editDrag.origP2 ? Math.min(this.editDrag.origP1.y, this.editDrag.origP2.y) : this.editDrag.origP1.y;
+          const maxY = this.editDrag.origP2 ? Math.max(this.editDrag.origP1.y, this.editDrag.origP2.y) : this.editDrag.origP1.y;
+
+          dx = Math.max(-minX, Math.min(this.model.cols - 1 - maxX, dx));
+          dy = Math.max(-minY, Math.min(this.model.rows - 1 - maxY, dy));
+
+          if (dx !== 0 || dy !== 0) {
+            if (!this.editDrag.saved) {
+              this.saveHistory();
+              this.editDrag.saved = true;
+            }
+            comp.p1 = { x: this.editDrag.origP1.x + dx, y: this.editDrag.origP1.y + dy };
+            if (comp.p2 && this.editDrag.origP2) {
+              comp.p2 = { x: this.editDrag.origP2.x + dx, y: this.editDrag.origP2.y + dy };
+            }
+            this.render();
+          }
+        } else if (this.editDrag.mode === "handle") {
+          const fixedPt = this.editDrag.handle === "p1" ? this.editDrag.origP2 : this.editDrag.origP1;
+          const snappedEnd = this._snapOrthogonal(fixedPt, pt);
+          if (snappedEnd.x !== fixedPt.x || snappedEnd.y !== fixedPt.y) {
+            const curPt = this.editDrag.handle === "p1" ? comp.p1 : comp.p2;
+            if (curPt.x !== snappedEnd.x || curPt.y !== snappedEnd.y) {
+              if (!this.editDrag.saved) {
+                this.saveHistory();
+                this.editDrag.saved = true;
+              }
+              if (this.editDrag.handle === "p1") comp.p1 = snappedEnd;
+              else comp.p2 = snappedEnd;
+              this.render();
+            }
+          }
+        }
+        return;
+      }
+
       if (this.dragStart && pt && (pt.x !== this.dragStart.x || pt.y !== this.dragStart.y)) {
         this.isDragging = true;
         this.pendingStart = this.dragStart;
@@ -160,6 +272,18 @@ export class CircuitEditor {
     });
 
     window.addEventListener("mouseup", (e) => {
+      if (this.editDrag) {
+        const wasSaved = this.editDrag.saved;
+        this.editDrag = null;
+        if (wasSaved) {
+          this.justDragged = true;
+          setTimeout(() => { this.justDragged = false; }, 50);
+          this.render();
+          this._notify();
+        }
+        return;
+      }
+
       if (!this.dragStart) return;
       if (this.isDragging) {
         const pt = this._pxToGrid(e.clientX, e.clientY);
@@ -184,6 +308,56 @@ export class CircuitEditor {
       }
       this.dragStart = null;
       this.isDragging = false;
+    });
+
+    // HTML5 Drag-and-Drop from Toolbar
+    this.svg.addEventListener("dragover", (e) => {
+      if (!this.externalDragTool) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      const pt = this._pxToGrid(e.clientX, e.clientY);
+      const placement = this._computeDropPlacement(this.externalDragTool, pt);
+      const prev = this.dropPreview;
+      const same =
+        (!prev && !placement) ||
+        (prev && placement && prev.p1.x === placement.p1.x && prev.p1.y === placement.p1.y);
+      if (!same) {
+        this.dropPreview = placement;
+        this.render();
+      }
+    });
+
+    this.svg.addEventListener("dragleave", () => {
+      if (this.dropPreview) {
+        this.dropPreview = null;
+        this.render();
+      }
+    });
+
+    this.svg.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const tool = e.dataTransfer.getData("text/plain") || this.externalDragTool;
+      const pt = this._pxToGrid(e.clientX, e.clientY);
+      const placement = this._computeDropPlacement(tool, pt);
+      this.externalDragTool = null;
+      this.dropPreview = null;
+
+      if (placement) {
+        this.saveHistory();
+        const added = this.model.addComponent({
+          type: tool,
+          p1: placement.p1,
+          p2: placement.p2,
+        });
+        if (added) {
+          this.activeTool = "select";
+          this.selectedId = added.id;
+        }
+        this.render();
+        this._notify();
+      } else {
+        this.render();
+      }
     });
 
     this.svg.addEventListener("mouseleave", () => {
@@ -444,8 +618,44 @@ export class CircuitEditor {
       }
     }
 
-    // 3. Pending placement preview
-    if (this.pendingStart) {
+    // 2.7 Draggable Endpoint Handles for Selected Component
+    if (this.activeTool === "select" && this.selectedId) {
+      const selComp = this.model.getById(this.selectedId);
+      if (selComp && selComp.p2) {
+        const handleLayer = this._el("g", { class: "handles-layer" }, this.svg);
+        const hp1 = this._gridToPx(selComp.p1);
+        const hp2 = this._gridToPx(selComp.p2);
+        this._el("circle", {
+          cx: hp1.x, cy: hp1.y, r: 7,
+          fill: "#38bdf8", stroke: "#ffffff", "stroke-width": 2,
+          "data-handle": "p1", style: "cursor: grab;",
+        }, handleLayer);
+        this._el("circle", {
+          cx: hp2.x, cy: hp2.y, r: 7,
+          fill: "#38bdf8", stroke: "#ffffff", "stroke-width": 2,
+          "data-handle": "p2", style: "cursor: grab;",
+        }, handleLayer);
+      }
+    }
+
+    // 3. Pending placement preview or Drag-and-Drop preview
+    if (this.dropPreview) {
+      const p1Px = this._gridToPx(this.dropPreview.p1);
+      if (this.dropPreview.p2) {
+        const p2Px = this._gridToPx(this.dropPreview.p2);
+        this._el("line", {
+          x1: p1Px.x, y1: p1Px.y, x2: p2Px.x, y2: p2Px.y,
+          stroke: "#34d399", "stroke-width": 3, "stroke-dasharray": "6 4",
+        }, this.svg);
+        this._el("circle", { cx: p1Px.x, cy: p1Px.y, r: 5, fill: "#34d399" }, this.svg);
+        this._el("circle", { cx: p2Px.x, cy: p2Px.y, r: 5, fill: "#34d399" }, this.svg);
+      } else {
+        this._el("circle", {
+          cx: p1Px.x, cy: p1Px.y, r: 7,
+          fill: "rgba(52, 211, 153, 0.35)", stroke: "#34d399", "stroke-width": 2,
+        }, this.svg);
+      }
+    } else if (this.pendingStart) {
       const startPx = this._gridToPx(this.pendingStart);
       this._el("circle", {
         cx: startPx.x, cy: startPx.y, r: 6,
