@@ -446,3 +446,217 @@ details.matrix-details pre {
   overflow-x: auto;
   line-height: 1.5;
 }
+
+/* UX & Educational Walkthrough Upgrades */
+.preset-select {
+  font-family: inherit;
+  font-size: 0.84rem;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.solve-cta {
+  padding: 7px 18px;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.25);
+}
+
+.tool-btn kbd {
+  font-family: monospace;
+  font-size: 0.72rem;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.tool-btn.active kbd {
+  color: var(--primary);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.netlist-details summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--primary);
+  padding: 4px 0;
+}
+
+.results-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+
+.tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tab-btn {
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.tab-btn:hover {
+  color: var(--text);
+}
+
+.tab-btn.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.tab-pane {
+  display: none;
+  padding-top: 8px;
+}
+
+.tab-pane.active {
+  display: block;
+}
+
+/* Step-by-step Walkthrough Player */
+.walkthrough-player {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.player-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.player-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.step-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.step-pill {
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.step-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #0f172a;
+}
+
+.step-card {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.06), rgba(52, 211, 153, 0.04));
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 12px;
+  padding: 18px 20px;
+  animation: stepFadeIn 0.25s ease-out;
+}
+
+.step-card h3 {
+  font-size: 1.05rem;
+  color: var(--primary);
+  margin-bottom: 6px;
+}
+
+.step-card p {
+  font-size: 0.92rem;
+  color: #cbd5e1;
+  margin-bottom: 12px;
+  line-height: 1.6;
+}
+
+.formula-box {
+  background: #0b1120;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-family: monospace;
+  font-size: 0.92rem;
+  color: #6ee7b7;
+  overflow-x: auto;
+}
+
+/* SVG Animations */
+@keyframes flowDash {
+  from {
+    stroke-dashoffset: 28;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.anim-flow-line {
+  stroke-dasharray: 8 6;
+  animation: flowDash 0.7s linear infinite;
+}
+
+@keyframes pulseNode {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 0.45;
+  }
+}
+
+.anim-pulse-node {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulseNode 1.3s ease-in-out infinite;
+}
+
+@keyframes stepFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

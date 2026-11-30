@@ -17,6 +17,10 @@ export class CircuitEditor {
     this.nodeRepresentatives = null;
     this.meshOverlays = null;
     this.branchOverlays = null;
+    this.stepHighlight = null;
+    this.dragStart = null;
+    this.isDragging = false;
+    this.justDragged = false;
     this.history = [];
 
     this.width = (model.cols - 1) * CELL + PAD * 2;
@@ -47,6 +51,17 @@ export class CircuitEditor {
 
   setBranchOverlays(branchResults) {
     this.branchOverlays = branchResults ? new Map(branchResults.map((b) => [b.id, b])) : null;
+  }
+
+  setStepHighlight(highlight) {
+    if (!highlight) {
+      this.stepHighlight = null;
+    } else {
+      this.stepHighlight = {
+        nodes: new Set(highlight.nodes || []),
+        branches: new Set(highlight.branches || []),
+      };
+    }
   }
 
   selectComponent(id) {
@@ -109,8 +124,30 @@ export class CircuitEditor {
   }
 
   _bindEvents() {
+    this.svg.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      if (
+        this.activeTool === "select" ||
+        this.activeTool === "delete" ||
+        this.activeTool === ELEMENT_TYPES.GROUND ||
+        this.pendingStart
+      ) {
+        return;
+      }
+      const pt = this._pxToGrid(e.clientX, e.clientY);
+      if (pt) {
+        this.dragStart = pt;
+        this.isDragging = false;
+      }
+    });
+
     this.svg.addEventListener("mousemove", (e) => {
       const pt = this._pxToGrid(e.clientX, e.clientY);
+      if (this.dragStart && pt && (pt.x !== this.dragStart.x || pt.y !== this.dragStart.y)) {
+        this.isDragging = true;
+        this.pendingStart = this.dragStart;
+      }
+
       const snapped = this.pendingStart && pt ? this._snapOrthogonal(this.pendingStart, pt) : pt;
       const changed =
         (snapped === null) !== (this.hoverPoint === null) ||
@@ -122,9 +159,46 @@ export class CircuitEditor {
       }
     });
 
+    window.addEventListener("mouseup", (e) => {
+      if (!this.dragStart) return;
+      if (this.isDragging) {
+        const pt = this._pxToGrid(e.clientX, e.clientY);
+        const endPt = pt ? this._snapOrthogonal(this.dragStart, pt) : null;
+        if (endPt && (endPt.x !== this.dragStart.x || endPt.y !== this.dragStart.y)) {
+          this.saveHistory();
+          const added = this.model.addComponent({
+            type: this.activeTool,
+            p1: this.dragStart,
+            p2: endPt,
+          });
+          if (added) this.selectedId = added.id;
+          this.justDragged = true;
+          setTimeout(() => { this.justDragged = false; }, 50);
+          this.pendingStart = null;
+          this.dragStart = null;
+          this.isDragging = false;
+          this.render();
+          this._notify();
+          return;
+        }
+      }
+      this.dragStart = null;
+      this.isDragging = false;
+    });
+
     this.svg.addEventListener("mouseleave", () => {
       this.hoverPoint = null;
       this.render();
+    });
+
+    this.svg.addEventListener("dblclick", (e) => {
+      const compGroup = e.target.closest("[data-comp-id]");
+      if (compGroup) {
+        const compId = compGroup.getAttribute("data-comp-id");
+        this.activeTool = "select";
+        this.pendingStart = null;
+        this.selectComponent(compId);
+      }
     });
 
     this.svg.addEventListener("contextmenu", (e) => {
@@ -140,7 +214,7 @@ export class CircuitEditor {
         this.pendingStart = null;
         this.render();
       }
-      if ((e.key === "Delete" || e.key === "Backspace") && this.selectedId && document.activeElement.tagName !== "INPUT") {
+      if ((e.key === "Delete" || e.key === "Backspace") && this.selectedId && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "SELECT") {
         this.saveHistory();
         this.model.removeById(this.selectedId);
         this.selectedId = null;
@@ -150,6 +224,7 @@ export class CircuitEditor {
     });
 
     this.svg.addEventListener("click", (e) => {
+      if (this.justDragged) return;
       // Check if user clicked on a component in select or delete mode
       const compGroup = e.target.closest("[data-comp-id]");
       if (compGroup && (this.activeTool === "select" || this.activeTool === "delete")) {
@@ -275,19 +350,29 @@ export class CircuitEditor {
       this._drawComponent(comp, compLayer, comp.id === this.selectedId);
     }
 
-    // 2.5 Node ID badges (Phase 2)
+    // 2.5 Node ID badges (Phase 2) + Animated Node Highlight
     if (this.nodeRepresentatives) {
       const nodeLayer = this._el("g", { class: "nodes-layer", "pointer-events": "none" }, this.svg);
       for (const [nodeId, pt] of this.nodeRepresentatives.entries()) {
         const px = this._gridToPx(pt);
+        const isHighlighted = this.stepHighlight && this.stepHighlight.nodes.has(nodeId);
+        if (isHighlighted) {
+          this._el("circle", {
+            cx: px.x, cy: px.y, r: 14,
+            fill: "rgba(56, 189, 248, 0.16)",
+            stroke: nodeId === 0 ? "#34d399" : "#38bdf8",
+            "stroke-width": 2.2,
+            class: "anim-pulse-node",
+          }, nodeLayer);
+        }
         const bx = px.x - 14;
         const by = px.y - 16;
         const isGnd = nodeId === 0;
         this._el("rect", {
           x: bx - 10, y: by - 9, width: 20, height: 15, rx: 4,
-          fill: isGnd ? "rgba(52, 211, 153, 0.2)" : "rgba(56, 189, 248, 0.2)",
+          fill: isGnd ? "rgba(52, 211, 153, 0.25)" : "rgba(56, 189, 248, 0.25)",
           stroke: isGnd ? "#34d399" : "#38bdf8",
-          "stroke-width": 1,
+          "stroke-width": isHighlighted ? 1.8 : 1,
         }, nodeLayer);
         const txt = this._el("text", {
           x: bx, y: by + 2,
@@ -297,6 +382,29 @@ export class CircuitEditor {
           "text-anchor": "middle",
         }, nodeLayer);
         txt.textContent = `N${nodeId}`;
+      }
+    }
+
+    // 2.55 Animated Branch Highlight Overlay
+    if (this.stepHighlight && this.stepHighlight.branches.size > 0) {
+      const animLayer = this._el("g", { class: "anim-layer", "pointer-events": "none" }, this.svg);
+      for (const comp of this.model.components) {
+        if (!this.stepHighlight.branches.has(comp.id) || !comp.p2) continue;
+        const p1 = this._gridToPx(comp.p1);
+        const p2 = this._gridToPx(comp.p2);
+        this._el("line", {
+          x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
+          stroke: "rgba(56, 189, 248, 0.25)",
+          "stroke-width": 10,
+          "stroke-linecap": "round",
+        }, animLayer);
+        this._el("line", {
+          x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
+          stroke: "#38bdf8",
+          "stroke-width": 3,
+          "stroke-linecap": "round",
+          class: "anim-flow-line",
+        }, animLayer);
       }
     }
 

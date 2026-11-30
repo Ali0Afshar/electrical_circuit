@@ -8,6 +8,7 @@ const model = new CircuitModel(12, 8);
 const svgEl = document.getElementById("circuit-svg");
 
 const toolBtns = document.querySelectorAll(".tool-btn[data-tool]");
+const presetSelect = document.getElementById("preset-select");
 const statusText = document.getElementById("status-text");
 const countText = document.getElementById("count-text");
 const propBox = document.getElementById("prop-box");
@@ -19,46 +20,40 @@ const resultsSection = document.getElementById("results-section");
 const kclOutput = document.getElementById("kcl-output");
 const kvlOutput = document.getElementById("kvl-output");
 const comparisonOutput = document.getElementById("comparison-output");
+const kclWalkthroughEl = document.getElementById("kcl-walkthrough");
+const kvlWalkthroughEl = document.getElementById("kvl-walkthrough");
 
 let lastNetlist = null;
+let lastKclRes = null;
+let lastKvlRes = null;
+let activeTab = "kcl";
+let kclStepIdx = 0;
+let kvlStepIdx = 0;
+let playTimer = null;
 
 const editor = new CircuitEditor(svgEl, model, updateUI);
 
-// Load initial 2-mesh preset so user sees a working example immediately
+// Load initial 2-mesh preset
 model.loadTwoMeshPreset();
 editor.render();
 updateUI();
 
+function activateTool(tool) {
+  toolBtns.forEach((b) => b.classList.toggle("active", b.dataset.tool === tool));
+  editor.setTool(tool);
+}
+
 toolBtns.forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const tool = btn.dataset.tool;
-    toolBtns.forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    editor.setTool(tool);
-  });
+  btn.addEventListener("click", () => activateTool(btn.dataset.tool));
 });
 
-document.getElementById("btn-preset-2m").addEventListener("click", () => {
+presetSelect.addEventListener("change", () => {
   editor.saveHistory();
-  model.loadTwoMeshPreset();
-  editor.selectedId = null;
-  editor.pendingStart = null;
-  editor.render();
-  updateUI();
-});
+  const val = presetSelect.value;
+  if (val === "2m") model.loadTwoMeshPreset();
+  else if (val === "3m") model.loadThreeMeshSupermeshPreset();
+  else if (val === "dep") model.loadDependentSourcePreset();
 
-document.getElementById("btn-preset-3m").addEventListener("click", () => {
-  editor.saveHistory();
-  model.loadThreeMeshSupermeshPreset();
-  editor.selectedId = null;
-  editor.pendingStart = null;
-  editor.render();
-  updateUI();
-});
-
-document.getElementById("btn-preset-dep").addEventListener("click", () => {
-  editor.saveHistory();
-  model.loadDependentSourcePreset();
   editor.selectedId = null;
   editor.pendingStart = null;
   editor.render();
@@ -79,17 +74,77 @@ document.getElementById("btn-clear").addEventListener("click", () => {
   updateUI();
 });
 
+// Keyboard shortcuts for fast editing
+window.addEventListener("keydown", (e) => {
+  if (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT") {
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    editor.undo();
+    return;
+  }
+  const keyMap = {
+    s: "select",
+    r: "resistor",
+    v: "voltage_source",
+    i: "current_source",
+    w: "wire",
+    g: "ground",
+    d: "delete",
+    "1": "vcvs",
+    "2": "vccs",
+    "3": "ccvs",
+    "4": "cccs",
+  };
+  const tool = keyMap[e.key.toLowerCase()];
+  if (tool) {
+    activateTool(tool);
+  }
+});
+
+// Tab switching in results
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    stopAutoPlay();
+    activeTab = btn.dataset.tab;
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".tab-pane").forEach((p) => p.classList.remove("active"));
+    document.getElementById(`tab-${activeTab}`).classList.add("active");
+    applyActiveStepHighlight();
+  });
+});
+
+document.getElementById("btn-stop-anim").addEventListener("click", () => {
+  stopAutoPlay();
+  editor.setStepHighlight(null);
+  editor.render();
+});
+
+function stopAutoPlay() {
+  if (playTimer) {
+    clearInterval(playTimer);
+    playTimer = null;
+  }
+  document.querySelectorAll(".btn-play-walk").forEach((b) => {
+    b.textContent = "▶ Auto-Play";
+  });
+}
+
 function updateUI() {
+  // Sync toolbar active button (e.g. after double-click select)
+  toolBtns.forEach((b) => b.classList.toggle("active", b.dataset.tool === editor.activeTool));
+
   const toolLabels = {
-    select: "Select mode: click any component to edit its value or polarity.",
-    resistor: "Resistor mode: click two grid points (horizontal or vertical).",
-    voltage_source: "Voltage Source mode: first click is (+), second click is (−).",
-    current_source: "Current Source mode: current flows from first click to second click.",
-    vcvs: "VCVS mode: first click is (+), second click is (−). Select controlling element in Inspector.",
-    vccs: "VCCS mode: current flows from first click to second click. Select controlling element in Inspector.",
-    ccvs: "CCVS mode: first click is (+), second click is (−). Select controlling element in Inspector.",
-    cccs: "CCCS mode: current flows from first click to second click. Select controlling element in Inspector.",
-    wire: "Wire mode: connect two grid points.",
+    select: "Select mode: click any element (or double-click anytime) to edit.",
+    resistor: "Resistor mode: drag or click two grid points.",
+    voltage_source: "Voltage Source mode: drag or click (+) then (−).",
+    current_source: "Current Source mode: drag or click tail then arrow head.",
+    vcvs: "VCVS mode: drag or click (+) then (−), then choose controlling element.",
+    vccs: "VCCS mode: drag or click tail then arrow head, then choose controlling element.",
+    ccvs: "CCVS mode: drag or click (+) then (−), then choose controlling element.",
+    cccs: "CCCS mode: drag or click tail then arrow head, then choose controlling element.",
+    wire: "Wire mode: drag or click two grid points to connect.",
     ground: "Ground mode: click any grid point to place GND.",
     delete: "Delete mode: click any component to remove it.",
   };
@@ -100,7 +155,7 @@ function updateUI() {
 
   const selected = editor.selectedId ? model.getById(editor.selectedId) : null;
   if (!selected) {
-    propBox.innerHTML = `<span style="color: var(--muted);">No component selected. Switch to "Select / Edit" and click an element.</span>`;
+    propBox.innerHTML = `<span style="color: var(--muted);">Click an element in <strong>Select</strong> mode (or double-click it) to edit values.</span>`;
   } else {
     const meta = ELEMENT_META[selected.type];
     const hasValue = selected.type !== ELEMENT_TYPES.WIRE && selected.type !== ELEMENT_TYPES.GROUND;
@@ -139,8 +194,8 @@ function updateUI() {
         </div>
       ` : ""}
       <div style="display:flex; gap:8px; margin-top:4px; flex-wrap:wrap;">
-        ${canFlip ? `<button class="btn" id="btn-flip" style="flex:1; justify-content:center;">Flip Polarity</button>` : ""}
-        <button class="btn danger" id="btn-del-sel" style="flex:1; justify-content:center;">Delete</button>
+        ${canFlip ? `<button class="btn" id="btn-flip" style="flex:1; justify-content:center;">⇄ Flip Polarity</button>` : ""}
+        <button class="btn danger" id="btn-del-sel" style="flex:1; justify-content:center;">🗑 Delete</button>
       </div>
     `;
 
@@ -205,28 +260,28 @@ function updateUI() {
         <span class="coords">${coordStr}</span>
       `;
       li.addEventListener("click", () => {
-        toolBtns.forEach((b) => b.classList.remove("active"));
-        document.querySelector('.tool-btn[data-tool="select"]').classList.add("active");
-        editor.activeTool = "select";
+        activateTool("select");
         editor.selectComponent(comp.id);
       });
       compListEl.appendChild(li);
     });
   }
 
-  // Phase 2: Netlist extraction & validation
+  // Netlist extraction & validation
   const netlist = extractNetlist(model);
   lastNetlist = netlist;
   btnSolve.disabled = !netlist.isValid;
+  stopAutoPlay();
   editor.setNodeLabels(netlist.nodeRepresentatives);
   editor.setMeshOverlays(null);
   editor.setBranchOverlays(null);
+  editor.setStepHighlight(null);
   resultsSection.style.display = "none";
   editor.render();
 
   let valHtml = netlist.isValid
-    ? `<span class="status-badge valid">Valid Circuit ✓ (${netlist.nodeIds.length} nodes, ${netlist.branches.length} branches)</span>`
-    : `<span class="status-badge invalid">Invalid Circuit ✕</span>`;
+    ? `<span class="status-badge valid">Ready to Solve ✓ (${netlist.nodeIds.length} nodes, ${netlist.branches.length} branches)</span>`
+    : `<span class="status-badge invalid">Fix Issues Before Solving</span>`;
 
   for (const err of netlist.errors) {
     valHtml += `<div class="val-msg">• ${err}</div>`;
@@ -263,57 +318,153 @@ function formatMatrixBlock(matrix) {
   `;
 }
 
+function renderWalkthrough(container, steps, getIdx, setIdx) {
+  if (!steps || steps.length === 0) {
+    container.innerHTML = `<div class="val-msg">No steps available.</div>`;
+    return;
+  }
+
+  const idx = getIdx();
+  const step = steps[idx];
+
+  const pills = steps
+    .map((_, i) => `<button class="step-pill ${i === idx ? "active" : ""}" data-step-idx="${i}">Step ${i + 1}</button>`)
+    .join("");
+
+  container.innerHTML = `
+    <div class="walkthrough-player">
+      <div class="player-controls">
+        <div class="player-btns">
+          <button class="btn btn-prev" ${idx === 0 ? "disabled" : ""}>⏮ Prev</button>
+          <button class="btn primary btn-play-walk">${playTimer ? "⏸ Pause" : "▶ Auto-Play"}</button>
+          <button class="btn btn-next" ${idx === steps.length - 1 ? "disabled" : ""}>Next ⏭</button>
+        </div>
+        <div class="step-pills">${pills}</div>
+      </div>
+      <div class="step-card">
+        <h3>${step.title}</h3>
+        <p>${step.description}</p>
+        <div class="formula-box">${step.formula}</div>
+      </div>
+    </div>
+  `;
+
+  container.querySelector(".btn-prev").addEventListener("click", () => {
+    stopAutoPlay();
+    if (getIdx() > 0) {
+      setIdx(getIdx() - 1);
+      renderWalkthrough(container, steps, getIdx, setIdx);
+      applyActiveStepHighlight();
+    }
+  });
+
+  container.querySelector(".btn-next").addEventListener("click", () => {
+    stopAutoPlay();
+    if (getIdx() < steps.length - 1) {
+      setIdx(getIdx() + 1);
+      renderWalkthrough(container, steps, getIdx, setIdx);
+      applyActiveStepHighlight();
+    }
+  });
+
+  container.querySelector(".btn-play-walk").addEventListener("click", () => {
+    if (playTimer) {
+      stopAutoPlay();
+      return;
+    }
+    if (getIdx() >= steps.length - 1) {
+      setIdx(0);
+      renderWalkthrough(container, steps, getIdx, setIdx);
+      applyActiveStepHighlight();
+    }
+    playTimer = setInterval(() => {
+      if (getIdx() < steps.length - 1) {
+        setIdx(getIdx() + 1);
+        renderWalkthrough(container, steps, getIdx, setIdx);
+        applyActiveStepHighlight();
+      } else {
+        stopAutoPlay();
+      }
+    }, 2400);
+    container.querySelector(".btn-play-walk").textContent = "⏸ Pause";
+  });
+
+  container.querySelectorAll(".step-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      stopAutoPlay();
+      setIdx(Number(pill.dataset.stepIdx));
+      renderWalkthrough(container, steps, getIdx, setIdx);
+      applyActiveStepHighlight();
+    });
+  });
+}
+
+function applyActiveStepHighlight() {
+  if (activeTab === "kcl" && lastKclRes && lastKclRes.steps) {
+    const s = lastKclRes.steps[kclStepIdx];
+    editor.setMeshOverlays(null);
+    editor.setStepHighlight({ nodes: s.highlightNodes, branches: s.highlightBranches });
+  } else if (activeTab === "kvl" && lastKvlRes && lastKvlRes.steps) {
+    const s = lastKvlRes.steps[kvlStepIdx];
+    editor.setMeshOverlays(s.showMeshOverlays ? lastKvlRes.meshes : null);
+    editor.setStepHighlight({ nodes: s.highlightNodes, branches: s.highlightBranches });
+  } else {
+    editor.setMeshOverlays(lastKvlRes ? lastKvlRes.meshes : null);
+    editor.setStepHighlight(null);
+  }
+  editor.render();
+}
+
 btnSolve.addEventListener("click", () => {
   if (!lastNetlist || !lastNetlist.isValid) return;
 
+  stopAutoPlay();
   resultsSection.style.display = "block";
-  let kclRes = null;
-  let kvlRes = null;
+  lastKclRes = null;
+  lastKvlRes = null;
+  kclStepIdx = 0;
+  kvlStepIdx = 0;
 
   try {
-    kclRes = solveKCL(lastNetlist);
-    editor.setBranchOverlays(kclRes.branchResults);
-    const nodeChips = Array.from(kclRes.nodeVoltages.entries())
+    lastKclRes = solveKCL(lastNetlist);
+    editor.setBranchOverlays(lastKclRes.branchResults);
+
+    const nodeChips = Array.from(lastKclRes.nodeVoltages.entries())
       .map(([id, v]) => `<div class="val-chip"><strong>V<sub>N${id}</sub></strong> = ${v.toFixed(4)} V</div>`)
       .join("");
-    const eqs = kclRes.equations.map((e) => `<div>${e}</div>`).join("");
+    const eqs = lastKclRes.equations.map((e) => `<div>${e}</div>`).join("");
     kclOutput.innerHTML = `
-      <div><strong>Node Voltages:</strong></div>
       <div class="val-grid">${nodeChips}</div>
-      <div><strong>KCL / MNA Equations:</strong></div>
       <div class="eq-list">${eqs}</div>
-      ${formatMatrixBlock(kclRes.matrix)}
+      ${formatMatrixBlock(lastKclRes.matrix)}
     `;
+    renderWalkthrough(kclWalkthroughEl, lastKclRes.steps, () => kclStepIdx, (v) => { kclStepIdx = v; });
   } catch (err) {
     editor.setBranchOverlays(null);
     kclOutput.innerHTML = `<div class="val-msg">KCL Error: ${err.message}</div>`;
+    kclWalkthroughEl.innerHTML = `<div class="val-msg">KCL Error: ${err.message}</div>`;
   }
 
   try {
-    kvlRes = solveKVL(model, lastNetlist);
-    editor.setMeshOverlays(kvlRes.meshes);
-    editor.render();
-
-    const meshChips = kvlRes.meshes
+    lastKvlRes = solveKVL(model, lastNetlist);
+    const meshChips = lastKvlRes.meshes
       .map((m) => `<div class="val-chip"><strong>I<sub>${m.id}</sub></strong> = ${m.current.toFixed(4)} A (CW)</div>`)
       .join("");
-    const eqs = kvlRes.equations.map((e) => `<div>${e}</div>`).join("");
+    const eqs = lastKvlRes.equations.map((e) => `<div>${e}</div>`).join("");
     kvlOutput.innerHTML = `
-      <div><strong>Mesh Currents:</strong></div>
       <div class="val-grid">${meshChips}</div>
-      <div><strong>KVL Equations:</strong></div>
       <div class="eq-list">${eqs}</div>
-      ${formatMatrixBlock(kvlRes.matrix)}
+      ${formatMatrixBlock(lastKvlRes.matrix)}
     `;
+    renderWalkthrough(kvlWalkthroughEl, lastKvlRes.steps, () => kvlStepIdx, (v) => { kvlStepIdx = v; });
   } catch (err) {
-    editor.setMeshOverlays(null);
-    editor.render();
     kvlOutput.innerHTML = `<div class="val-msg">KVL Error: ${err.message}</div>`;
+    kvlWalkthroughEl.innerHTML = `<div class="val-msg">KVL Error: ${err.message}</div>`;
   }
 
-  if (kclRes && kvlRes) {
-    const kvlMap = new Map(kvlRes.branchResults.map((b) => [b.id, b]));
-    const rows = kclRes.branchResults
+  if (lastKclRes && lastKvlRes) {
+    const kvlMap = new Map(lastKvlRes.branchResults.map((b) => [b.id, b]));
+    const rows = lastKclRes.branchResults
       .map((b) => {
         const kb = kvlMap.get(b.id);
         const match = kb && Math.abs(b.current - kb.current) < 1e-5;
@@ -332,24 +483,27 @@ btnSolve.addEventListener("click", () => {
       .join("");
 
     comparisonOutput.innerHTML = `
-      <table class="res-table">
-        <thead>
-          <tr>
-            <th>Element</th>
-            <th>Nodes (p1 → p2)</th>
-            <th>Voltage (V)</th>
-            <th>I (KCL)</th>
-            <th>I (KVL)</th>
-            <th>Power (P = V·I)</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>${rows}</tbody>
-      </table>
+      <div class="table-scroll">
+        <table class="res-table">
+          <thead>
+            <tr>
+              <th>Element</th>
+              <th>Nodes (p1 → p2)</th>
+              <th>Voltage (V)</th>
+              <th>I (KCL)</th>
+              <th>I (KVL)</th>
+              <th>Power (P = V·I)</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
     `;
   } else {
     comparisonOutput.innerHTML = `<span style="color: var(--muted);">Both KCL and KVL must succeed to show comparison.</span>`;
   }
 
+  applyActiveStepHighlight();
   resultsSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
 });

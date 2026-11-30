@@ -224,11 +224,57 @@ export function solveKCL(netlist) {
     ...vSources.map((vs) => `I_${vs.id}`),
   ];
 
+  // Build educational step-by-step walkthrough
+  const steps = [];
+  steps.push({
+    title: "Step 1: Choose Reference Node (Ground)",
+    description: "Assign Ground (N0) as 0 V. All other node voltages (V_N1, V_N2, ...) are measured relative to N0.",
+    formula: `V_N0 = 0 V  |  Unknown nodes: ${nonGroundNodes.map((id) => `V_N${id}`).join(", ")}`,
+    highlightNodes: [0],
+    highlightBranches: [],
+  });
+
+  nonGroundNodes.forEach((id, i) => {
+    const connectedIds = netlist.branches
+      .filter((br) => br.n1 === id || br.n2 === id)
+      .map((br) => br.id);
+    const eqText = nodeTerms[i].join(" + ").replace(/\+ -/g, "- ");
+    steps.push({
+      title: `KCL at Node N${id}`,
+      description: `Sum of all currents leaving Node N${id} must equal 0 (Kirchhoff's Current Law).`,
+      formula: `${eqText} = 0`,
+      highlightNodes: [id],
+      highlightBranches: connectedIds,
+    });
+  });
+
+  vSources.forEach((vs, kIdx) => {
+    steps.push({
+      title: `Constraint for ${vs.id}`,
+      description: `Voltage source ${vs.id} fixes the potential difference between N${vs.n1} (+) and N${vs.n2} (−).`,
+      formula: vSourceEquations[kIdx],
+      highlightNodes: [vs.n1, vs.n2],
+      highlightBranches: [vs.id],
+    });
+  });
+
+  const solvedSummary = nonGroundNodes
+    .map((id) => `V_N${id} = ${nodeVoltages.get(id).toFixed(3)} V`)
+    .join("   |   ");
+  steps.push({
+    title: "Final Step: Solve System Ax = b",
+    description: "Assemble the conductance matrix and solve via Gaussian Elimination to find all node voltages.",
+    formula: solvedSummary,
+    highlightNodes: nonGroundNodes,
+    highlightBranches: [],
+  });
+
   return {
     method: "KCL (MNA)",
     nodeVoltages,
     branchResults,
     equations,
+    steps,
     matrix: { A, b, x, labels },
   };
 }

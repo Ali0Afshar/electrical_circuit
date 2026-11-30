@@ -238,6 +238,8 @@ export function solveKVL(model, netlist) {
   const A = [];
   const bVec = [];
   const equations = [];
+  const csSteps = [];
+  const loopSteps = [];
   const constrainedGroups = new Set();
 
   const cLikeTypes = new Set([
@@ -259,14 +261,23 @@ export function solveKVL(model, netlist) {
       constrainedGroups.add(find(meshIdx));
 
       const signStr = dir === 1 ? "" : "-";
+      let eqText = "";
       if (cs.type === ELEMENT_TYPES.CURRENT_SOURCE) {
         rhsRef.val = cs.value;
-        equations.push(`${cs.id}: ${signStr}I_${meshes[meshIdx].id} = ${cs.value} A`);
+        eqText = `${cs.id}: ${signStr}I_${meshes[meshIdx].id} = ${cs.value} A`;
       } else {
         addControlledTerm(row, rhsRef, cs, -1);
         const varKind = cs.type === ELEMENT_TYPES.VCCS ? "V" : "I";
-        equations.push(`${cs.id}: ${signStr}I_${meshes[meshIdx].id} = ${cs.value}·${varKind}(${cs.ctrlId})`);
+        eqText = `${cs.id}: ${signStr}I_${meshes[meshIdx].id} = ${cs.value}·${varKind}(${cs.ctrlId})`;
       }
+      equations.push(eqText);
+      csSteps.push({
+        title: `Mesh Current Fixed by ${cs.id}`,
+        description: `Current source ${cs.id} is on the outer boundary of ${meshes[meshIdx].id}, directly fixing its mesh current.`,
+        formula: eqText,
+        highlightNodes: [],
+        highlightBranches: [cs.id],
+      });
       A.push(row);
       bVec.push(rhsRef.val);
     } else if (occ.length === 2) {
@@ -278,14 +289,23 @@ export function solveKVL(model, netlist) {
       const t1 = `${o1.dir === 1 ? "" : "-"}I_${meshes[o1.meshIdx].id}`;
       const t2 = `${o2.dir === 1 ? "+ " : "- "}I_${meshes[o2.meshIdx].id}`;
 
+      let eqText = "";
       if (cs.type === ELEMENT_TYPES.CURRENT_SOURCE) {
         rhsRef.val = cs.value;
-        equations.push(`${cs.id} (Supermesh): ${t1} ${t2} = ${cs.value} A`);
+        eqText = `${cs.id} (Supermesh): ${t1} ${t2} = ${cs.value} A`;
       } else {
         addControlledTerm(row, rhsRef, cs, -1);
         const varKind = cs.type === ELEMENT_TYPES.VCCS ? "V" : "I";
-        equations.push(`${cs.id} (Supermesh): ${t1} ${t2} = ${cs.value}·${varKind}(${cs.ctrlId})`);
+        eqText = `${cs.id} (Supermesh): ${t1} ${t2} = ${cs.value}·${varKind}(${cs.ctrlId})`;
       }
+      equations.push(eqText);
+      csSteps.push({
+        title: `Supermesh Constraint for ${cs.id}`,
+        description: `Current source ${cs.id} is shared between ${meshes[o1.meshIdx].id} and ${meshes[o2.meshIdx].id}. We merge them into a Supermesh and write the current relation.`,
+        formula: eqText,
+        highlightNodes: [],
+        highlightBranches: [cs.id],
+      });
       A.push(row);
       bVec.push(rhsRef.val);
     } else {
@@ -315,6 +335,7 @@ export function solveKVL(model, netlist) {
     const row = new Array(K).fill(0);
     const rhsRef = { val: 0 };
     const eqTerms = [];
+    const loopBranchIds = [];
 
     for (const mIdx of meshIndices) {
       for (const { branch, dir } of meshes[mIdx].directedBranches) {
@@ -324,6 +345,8 @@ export function solveKVL(model, netlist) {
         const occ = branchMeshes.get(branch.id);
         const insideCount = occ.filter((o) => groupSet.has(o.meshIdx)).length;
         if (insideCount >= 2) continue;
+
+        loopBranchIds.push(branch.id);
 
         if (branch.type === ELEMENT_TYPES.RESISTOR) {
           for (const other of occ) {
@@ -355,7 +378,18 @@ export function solveKVL(model, netlist) {
       meshIndices.length === 1
         ? `KVL @ ${meshes[meshIndices[0]].id}`
         : `KVL @ Supermesh (${meshIndices.map((i) => meshes[i].id).join("+")})`;
-    equations.push(`${label}: ${eqTerms.join(" + ").replace(/\+ -/g, "- ")} = 0`);
+    const eqFull = `${label}: ${eqTerms.join(" + ").replace(/\+ -/g, "- ")} = 0`;
+    equations.push(eqFull);
+
+    loopSteps.push({
+      title: meshIndices.length === 1
+        ? `KVL around Mesh ${meshes[meshIndices[0]].id}`
+        : `KVL around Supermesh (${meshIndices.map((i) => meshes[i].id).join(" + ")})`,
+      description: "Sum all voltage drops clockwise around the loop. Shared resistors carry the net mesh current.",
+      formula: eqFull,
+      highlightNodes: [],
+      highlightBranches: loopBranchIds,
+    });
   }
 
   if (A.length !== K) {
@@ -383,11 +417,33 @@ export function solveKVL(model, netlist) {
     };
   });
 
+  const steps = [
+    {
+      title: `Step 1: Identify ${K} Independent Mesh${K > 1 ? "es" : ""}`,
+      description: `Assign clockwise mesh currents (${meshes.map((m) => `I_${m.id}`).join(", ")}) to each inner loop of the planar circuit.`,
+      formula: `Meshes detected: ${meshes.map((m) => m.id).join(", ")}`,
+      highlightNodes: [],
+      highlightBranches: [],
+      showMeshOverlays: true,
+    },
+    ...csSteps,
+    ...loopSteps,
+    {
+      title: "Final Step: Solve Mesh Matrix R·I = V",
+      description: "Solve the system of KVL equations to find all clockwise mesh currents.",
+      formula: meshResults.map((m) => `I_${m.id} = ${m.current.toFixed(3)} A`).join("   |   "),
+      highlightNodes: [],
+      highlightBranches: [],
+      showMeshOverlays: true,
+    },
+  ];
+
   return {
     method: "KVL (Mesh)",
     meshes: meshResults,
     branchResults,
     equations,
+    steps,
     matrix: {
       A,
       b: bVec,
