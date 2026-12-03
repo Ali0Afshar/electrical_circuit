@@ -228,7 +228,8 @@ export function solveKCL(netlist) {
   const steps = [];
   steps.push({
     title: "Step 1: Choose Reference Node (Ground)",
-    description: "Assign Ground (N0) as 0 V. All other node voltages (V_N1, V_N2, ...) are measured relative to N0.",
+    description: "Assign Ground (N0) as 0 V. Voltage is always a potential difference, so every other node voltage is measured relative to N0.",
+    tip: "Picking a reference node reduces N nodes to N−1 unknown voltages.",
     formula: `V_N0 = 0 V  |  Unknown nodes: ${nonGroundNodes.map((id) => `V_N${id}`).join(", ")}`,
     highlightNodes: [0],
     highlightBranches: [],
@@ -241,7 +242,8 @@ export function solveKCL(netlist) {
     const eqText = nodeTerms[i].join(" + ").replace(/\+ -/g, "- ");
     steps.push({
       title: `KCL at Node N${id}`,
-      description: `Sum of all currents leaving Node N${id} must equal 0 (Kirchhoff's Current Law).`,
+      description: `Write KCL by assuming all resistor currents leave Node N${id}: I = (V_N${id} − V_neighbor) / R.`,
+      tip: "Rule: Σ(currents leaving node) = 0. Current sources entering N" + id + " appear with a minus sign on the LHS.",
       formula: `${eqText} = 0`,
       highlightNodes: [id],
       highlightBranches: connectedIds,
@@ -250,8 +252,9 @@ export function solveKCL(netlist) {
 
   vSources.forEach((vs, kIdx) => {
     steps.push({
-      title: `Constraint for ${vs.id}`,
-      description: `Voltage source ${vs.id} fixes the potential difference between N${vs.n1} (+) and N${vs.n2} (−).`,
+      title: `Voltage Constraint for ${vs.id}`,
+      description: `An ideal voltage source fixes V(N${vs.n1}) − V(N${vs.n2}) directly, so we cannot use Ohm's law across it.`,
+      tip: "In Modified Nodal Analysis (MNA), we add the source's current I_" + vs.id + " as an extra unknown and add this voltage equation.",
       formula: vSourceEquations[kIdx],
       highlightNodes: [vs.n1, vs.n2],
       highlightBranches: [vs.id],
@@ -262,8 +265,9 @@ export function solveKCL(netlist) {
     .map((id) => `V_N${id} = ${nodeVoltages.get(id).toFixed(3)} V`)
     .join("   |   ");
   steps.push({
-    title: "Final Step: Solve System Ax = b",
-    description: "Assemble the conductance matrix and solve via Gaussian Elimination to find all node voltages.",
+    title: "Final Step: Solve System G·V = I",
+    description: "Solve the linear system to find all node voltages. Each resistor current then follows from Ohm's Law: I = (V_a − V_b) / R.",
+    tip: "Check the Comparison tab to verify that KCL and KVL give the exact same branch currents!",
     formula: solvedSummary,
     highlightNodes: nonGroundNodes,
     highlightBranches: [],

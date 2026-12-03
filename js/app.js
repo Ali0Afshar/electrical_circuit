@@ -3,6 +3,7 @@ import { CircuitEditor } from "./editor.js";
 import { extractNetlist } from "./netlist.js";
 import { solveKCL } from "./kcl_solver.js";
 import { solveKVL } from "./kvl_solver.js";
+import { GuidedTour } from "./tour.js";
 
 const model = new CircuitModel(12, 8);
 const svgEl = document.getElementById("circuit-svg");
@@ -32,11 +33,20 @@ let kvlStepIdx = 0;
 let playTimer = null;
 
 const editor = new CircuitEditor(svgEl, model, updateUI);
+const tour = new GuidedTour();
 
 // Load initial 2-mesh preset
 model.loadTwoMeshPreset();
 editor.render();
 updateUI();
+
+document.getElementById("btn-tour").addEventListener("click", () => {
+  tour.start();
+});
+
+if (tour.shouldAutoStart()) {
+  setTimeout(() => tour.start(), 450);
+}
 
 function activateTool(tool) {
   toolBtns.forEach((b) => b.classList.toggle("active", b.dataset.tool === tool));
@@ -366,6 +376,7 @@ function renderWalkthrough(container, steps, getIdx, setIdx) {
       <div class="step-card">
         <h3>${step.title}</h3>
         <p>${step.description}</p>
+        ${step.tip ? `<div class="step-tip"><strong>💡 Key Rule:</strong> ${step.tip}</div>` : ""}
         <div class="formula-box">${step.formula}</div>
       </div>
     </div>
