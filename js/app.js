@@ -1,8 +1,9 @@
-import { CircuitModel, ELEMENT_TYPES, ELEMENT_META, DEPENDENT_TYPES } from "./models.js";
+import { CircuitModel, ELEMENT_TYPES, ELEMENT_META, DEPENDENT_TYPES, DYNAMIC_TYPES } from "./models.js";
 import { CircuitEditor } from "./editor.js";
 import { extractNetlist } from "./netlist.js";
 import { solveKCL } from "./kcl_solver.js";
 import { solveKVL } from "./kvl_solver.js";
+import { solveTransient } from "./transient_solver.js";
 
 const model = new CircuitModel(12, 8);
 const svgEl = document.getElementById("circuit-svg");
@@ -22,14 +23,28 @@ const kvlOutput = document.getElementById("kvl-output");
 const comparisonOutput = document.getElementById("comparison-output");
 const kclWalkthroughEl = document.getElementById("kcl-walkthrough");
 const kvlWalkthroughEl = document.getElementById("kvl-walkthrough");
+const dcResultsShell = document.getElementById("dc-results-shell");
+const transientResultsShell = document.getElementById("transient-results-shell");
+const transientSlider = document.getElementById("transient-slider");
+const transientTimeLabel = document.getElementById("transient-time-label");
+const transientTableTime = document.getElementById("transient-table-time");
+const transientTableEl = document.getElementById("transient-table");
+const waveformSvg = document.getElementById("waveform-svg");
+const waveformLegend = document.getElementById("waveform-legend");
+const transientWalkthroughEl = document.getElementById("transient-walkthrough");
+const transientDurationInput = document.getElementById("transient-duration");
+const btnPlayTransient = document.getElementById("btn-play-transient");
 
 let lastNetlist = null;
 let lastKclRes = null;
 let lastKvlRes = null;
+let lastTransientRes = null;
 let activeTab = "kcl";
 let kclStepIdx = 0;
 let kvlStepIdx = 0;
+let transStepIdx = 0;
 let playTimer = null;
+let transientTimer = null;
 
 const editor = new CircuitEditor(svgEl, model, updateUI);
 
@@ -65,6 +80,8 @@ presetSelect.addEventListener("change", () => {
   if (val === "2m") model.loadTwoMeshPreset();
   else if (val === "3m") model.loadThreeMeshSupermeshPreset();
   else if (val === "dep") model.loadDependentSourcePreset();
+  else if (val === "rc") model.loadFirstOrderRCPreset();
+  else if (val === "rlc") model.loadSecondOrderRLCPreset();
 
   editor.selectedId = null;
   editor.pendingStart = null;
@@ -99,6 +116,8 @@ window.addEventListener("keydown", (e) => {
   const keyMap = {
     s: "select",
     r: "resistor",
+    c: "capacitor",
+    l: "inductor",
     v: "voltage_source",
     i: "current_source",
     w: "wire",
@@ -138,6 +157,11 @@ function stopAutoPlay() {
     clearInterval(playTimer);
     playTimer = null;
   }
+  if (transientTimer) {
+    clearInterval(transientTimer);
+    transientTimer = null;
+    btnPlayTransient.textContent = "▶ Animate t = 0 → T";
+  }
   document.querySelectorAll(".btn-play-walk").forEach((b) => {
     b.textContent = "▶ Auto-Play";
   });
@@ -172,6 +196,7 @@ function updateUI() {
     const meta = ELEMENT_META[selected.type];
     const hasValue = selected.type !== ELEMENT_TYPES.WIRE && selected.type !== ELEMENT_TYPES.GROUND;
     const isDep = DEPENDENT_TYPES.has(selected.type);
+    const isDyn = DYNAMIC_TYPES.has(selected.type);
     const canFlip =
       selected.type === ELEMENT_TYPES.VOLTAGE_SOURCE ||
       selected.type === ELEMENT_TYPES.CURRENT_SOURCE ||
@@ -199,6 +224,12 @@ function updateUI() {
           <input id="prop-val" type="number" step="any" value="${selected.value}" />
         </div>
       ` : ""}
+      ${isDyn ? `
+        <div class="prop-row">
+          <label for="prop-init"><strong>Initial ${selected.type === ELEMENT_TYPES.CAPACITOR ? "v(0)" : "i(0)"} (${meta.initUnit}):</strong></label>
+          <input id="prop-init" type="number" step="any" value="${selected.initValue || 0}" />
+        </div>
+      ` : ""}
       ${isDep ? `
         <div class="prop-row">
           <label for="prop-ctrl"><strong>Controlled By:</strong></label>
@@ -217,6 +248,16 @@ function updateUI() {
       valInput.addEventListener("change", () => {
         editor.saveHistory();
         model.updateValue(selected.id, valInput.value);
+        editor.render();
+        updateUI();
+      });
+    }
+
+    if (isDyn) {
+      const initInput = document.getElementById("prop-init");
+      initInput.addEventListener("change", () => {
+        editor.saveHistory();
+        model.updateInitValue(selected.id, initInput.value);
         editor.render();
         updateUI();
       });
@@ -422,7 +463,11 @@ function renderWalkthrough(container, steps, getIdx, setIdx) {
 }
 
 function applyActiveStepHighlight() {
-  if (activeTab === "kcl" && lastKclRes && lastKclRes.steps) {
+  if (lastNetlist && lastNetlist.isDynamic && lastTransientRes) {
+    const s = lastTransientRes.steps[transStepIdx];
+    editor.setMeshOverlays(null);
+    editor.setStepHighlight({ nodes: s.highlightNodes, branches: s.highlightBranches });
+  } else if (activeTab === "kcl" && lastKclRes && lastKclRes.steps) {
     const s = lastKclRes.steps[kclStepIdx];
     editor.setMeshOverlays(null);
     editor.setStepHighlight({ nodes: s.highlightNodes, branches: s.highlightBranches });
@@ -437,6 +482,155 @@ function applyActiveStepHighlight() {
   editor.render();
 }
 
+function renderWaveformChart(transRes, activeIdx) {
+  const { timeline, duration } = transRes;
+  const W = 600, H = 260;
+  const padL = 48, padR = 16, padT = 18, padB = 30;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const colors = ["#22d3ee", "#34d399", "#fbbf24", "#a78bfa", "#fb7185"];
+  const series = [];
+
+  transRes.dynamicIds.forEach((id, idx) => {
+    const sample = timeline[0].branchResults.find((b) => b.id === id);
+    const isCap = sample.type === ELEMENT_TYPES.CAPACITOR;
+    series.push({
+      label: isCap ? `v_${id}(t) [V]` : `i_${id}(t) [A]`,
+      color: colors[idx % colors.length],
+      values: timeline.map((snap) => {
+        const br = snap.branchResults.find((b) => b.id === id);
+        return isCap ? br.voltage : br.current;
+      }),
+    });
+  });
+
+  let minY = 0;
+  let maxY = 1;
+  for (const s of series) {
+    for (const v of s.values) {
+      if (v < minY) minY = v;
+      if (v > maxY) maxY = v;
+    }
+  }
+  if (Math.abs(maxY - minY) < 1e-6) {
+    maxY += 1;
+    minY -= 1;
+  }
+  const margin = (maxY - minY) * 0.1;
+  minY -= margin;
+  maxY += margin;
+
+  const toX = (t) => padL + (t / duration) * plotW;
+  const toY = (v) => padT + plotH - ((v - minY) / (maxY - minY)) * plotH;
+
+  let svgContent = "";
+  // Gridlines
+  for (let i = 0; i <= 4; i++) {
+    const v = minY + ((maxY - minY) * i) / 4;
+    const y = toY(v);
+    svgContent += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1e293b" stroke-width="1" />`;
+    svgContent += `<text x="${padL - 6}" y="${y + 4}" fill="#94a3b8" font-size="10" text-anchor="end">${v.toFixed(1)}</text>`;
+  }
+  for (let i = 0; i <= 4; i++) {
+    const t = (duration * i) / 4;
+    const x = toX(t);
+    svgContent += `<line x1="${x}" y1="${padT}" x2="${x}" y2="${H - padB}" stroke="#1e293b" stroke-width="1" />`;
+    svgContent += `<text x="${x}" y="${H - 10}" fill="#94a3b8" font-size="10" text-anchor="middle">${t.toFixed(1)}s</text>`;
+  }
+
+  // Zero line if inside range
+  if (minY < 0 && maxY > 0) {
+    const y0 = toY(0);
+    svgContent += `<line x1="${padL}" y1="${y0}" x2="${W - padR}" y2="${y0}" stroke="#475569" stroke-width="1.2" stroke-dasharray="4 3" />`;
+  }
+
+  // Curves
+  for (const s of series) {
+    const pts = s.values.map((v, i) => `${toX(timeline[i].t).toFixed(1)},${toY(v).toFixed(1)}`).join(" ");
+    svgContent += `<polyline fill="none" stroke="${s.color}" stroke-width="2.4" points="${pts}" />`;
+  }
+
+  // Active time cursor
+  const curT = timeline[activeIdx].t;
+  const curX = toX(curT);
+  svgContent += `<line x1="${curX}" y1="${padT}" x2="${curX}" y2="${H - padB}" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="4 2" />`;
+  series.forEach((s) => {
+    const cy = toY(s.values[activeIdx]);
+    svgContent += `<circle cx="${curX}" cy="${cy}" r="4.5" fill="${s.color}" stroke="#0f172a" stroke-width="1.5" />`;
+  });
+
+  waveformSvg.innerHTML = svgContent;
+  waveformLegend.innerHTML = series
+    .map((s) => `<div class="val-chip" style="border-color:${s.color}; color:${s.color};">${s.label}: <strong>${s.values[activeIdx].toFixed(3)}</strong></div>`)
+    .join("");
+}
+
+function updateTransientAtStep(idx) {
+  if (!lastTransientRes) return;
+  const snap = lastTransientRes.timeline[idx];
+  transientTimeLabel.textContent = `${snap.t.toFixed(2)} s`;
+  transientTableTime.textContent = `${snap.t.toFixed(2)} s`;
+
+  editor.setBranchOverlays(snap.branchResults);
+  editor.render();
+  renderWaveformChart(lastTransientRes, idx);
+
+  const rows = snap.branchResults
+    .map(
+      (b) => `
+      <tr>
+        <td><strong>${b.id}</strong></td>
+        <td>N${b.n1} → N${b.n2}</td>
+        <td>${b.voltage.toFixed(4)} V</td>
+        <td>${b.current.toFixed(4)} A</td>
+        <td>${b.power.toFixed(4)} W</td>
+      </tr>
+    `
+    )
+    .join("");
+
+  transientTableEl.innerHTML = `
+    <div class="table-scroll">
+      <table class="res-table">
+        <thead>
+          <tr><th>Element</th><th>Nodes</th><th>Voltage (V)</th><th>Current (A)</th><th>Power (W)</th></tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+transientSlider.addEventListener("input", () => {
+  stopAutoPlay();
+  updateTransientAtStep(Number(transientSlider.value));
+});
+
+btnPlayTransient.addEventListener("click", () => {
+  if (!lastTransientRes) return;
+  if (transientTimer) {
+    stopAutoPlay();
+    return;
+  }
+  let idx = Number(transientSlider.value);
+  if (idx >= lastTransientRes.timeline.length - 1) idx = 0;
+
+  btnPlayTransient.textContent = "⏸ Pause";
+  transientTimer = setInterval(() => {
+    idx += 2;
+    if (idx >= lastTransientRes.timeline.length) {
+      idx = lastTransientRes.timeline.length - 1;
+      transientSlider.value = idx;
+      updateTransientAtStep(idx);
+      stopAutoPlay();
+      return;
+    }
+    transientSlider.value = idx;
+    updateTransientAtStep(idx);
+  }, 45);
+});
+
 btnSolve.addEventListener("click", () => {
   if (!lastNetlist || !lastNetlist.isValid) return;
 
@@ -444,8 +638,32 @@ btnSolve.addEventListener("click", () => {
   resultsSection.style.display = "block";
   lastKclRes = null;
   lastKvlRes = null;
+  lastTransientRes = null;
   kclStepIdx = 0;
   kvlStepIdx = 0;
+  transStepIdx = 0;
+
+  if (lastNetlist.isDynamic) {
+    dcResultsShell.style.display = "none";
+    transientResultsShell.style.display = "block";
+    try {
+      const dur = Math.max(0.5, Number(transientDurationInput.value) || 6);
+      lastTransientRes = solveTransient(model, lastNetlist, dur, 120);
+      document.getElementById("transient-order-badge").textContent = lastTransientRes.orderLabel;
+      transientSlider.max = lastTransientRes.timeline.length - 1;
+      transientSlider.value = lastTransientRes.timeline.length - 1;
+      renderWalkthrough(transientWalkthroughEl, lastTransientRes.steps, () => transStepIdx, (v) => { transStepIdx = v; });
+      updateTransientAtStep(lastTransientRes.timeline.length - 1);
+      applyActiveStepHighlight();
+    } catch (err) {
+      transientTableEl.innerHTML = `<div class="val-msg">Transient Error: ${err.message}</div>`;
+    }
+    resultsSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return;
+  }
+
+  dcResultsShell.style.display = "block";
+  transientResultsShell.style.display = "none";
 
   try {
     lastKclRes = solveKCL(lastNetlist);
