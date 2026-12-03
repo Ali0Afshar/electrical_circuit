@@ -21,7 +21,7 @@ jobs:
           local-dir: ./
           # اگر اکانت FTP اختصاصی ساختید همین ./ بماند:
           # اگر از همان اکانت deploy سایت اصلی استفاده می‌کنید، به ./project/circuit/ تغییر دهید:
-          server-dir: ./
+          server-dir: ./public_html/project/electrical_circuit/
           exclude: |
             **/.git*
             **/.git*/**
