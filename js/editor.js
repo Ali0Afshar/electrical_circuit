@@ -310,6 +310,45 @@ export class CircuitEditor {
       this.isDragging = false;
     });
 
+    // Touch support for mobile/tablet devices
+    let lastTouchPos = null;
+    this.svg.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      lastTouchPos = { x: t.clientX, y: t.clientY };
+      e.preventDefault();
+      const target = document.elementFromPoint(t.clientX, t.clientY) || this.svg;
+      target.dispatchEvent(new MouseEvent("mousedown", {
+        bubbles: true, cancelable: true, button: 0, clientX: t.clientX, clientY: t.clientY,
+      }));
+    }, { passive: false });
+
+    this.svg.addEventListener("touchmove", (e) => {
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      lastTouchPos = { x: t.clientX, y: t.clientY };
+      e.preventDefault();
+      this.svg.dispatchEvent(new MouseEvent("mousemove", {
+        bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY,
+      }));
+    }, { passive: false });
+
+    this.svg.addEventListener("touchend", (e) => {
+      if (!lastTouchPos) return;
+      const { x, y } = lastTouchPos;
+      lastTouchPos = null;
+      const wasDragging = this.isDragging || (this.editDrag && this.editDrag.saved);
+      window.dispatchEvent(new MouseEvent("mouseup", {
+        bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y,
+      }));
+      if (!wasDragging) {
+        const target = document.elementFromPoint(x, y) || this.svg;
+        target.dispatchEvent(new MouseEvent("click", {
+          bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y,
+        }));
+      }
+    });
+
     // HTML5 Drag-and-Drop from Toolbar
     this.svg.addEventListener("dragover", (e) => {
       if (!this.externalDragTool) return;

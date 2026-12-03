@@ -222,6 +222,7 @@ svg#circuit-svg {
   max-width: 780px;
   height: auto;
   user-select: none;
+  touch-action: none;
 }
 
 /* Inspector & Netlist */
@@ -358,7 +359,7 @@ svg#circuit-svg {
 
 .results-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
   gap: 14px;
 }
 
@@ -700,6 +701,7 @@ details.matrix-details pre {
 .tour-tooltip {
   position: fixed;
   width: 310px;
+  max-width: calc(100vw - 24px);
   background: var(--surface);
   border: 1px solid var(--primary);
   border-radius: 12px;
@@ -753,4 +755,121 @@ details.matrix-details pre {
   display: flex;
   justify-content: space-between;
   gap: 8px;
+}
+
+/* Mobile & Tablet Responsive Layout */
+@media (max-width: 900px) {
+  .topbar {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .brand {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .brand h1 {
+    font-size: 1rem;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .preset-select {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .solve-cta {
+    grid-column: 1 / -1;
+    justify-content: center;
+    min-height: 42px;
+  }
+
+  .topbar-actions .btn {
+    justify-content: center;
+    min-height: 38px;
+  }
+
+  .workspace {
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .toolbar-panel {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .toolbar-panel .panel-title {
+    font-size: 0.82rem;
+    padding-bottom: 4px;
+  }
+
+  .tool-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tool-btn {
+    padding: 7px 10px;
+    font-size: 0.8rem;
+    flex: 1 1 auto;
+    min-width: fit-content;
+    justify-content: center;
+  }
+
+  .tool-btn kbd,
+  .toolbar-panel .hint-box {
+    display: none;
+  }
+
+  .svg-wrap {
+    padding: 4px;
+  }
+
+  .canvas-status {
+    padding: 6px 10px;
+    font-size: 0.76rem;
+  }
+
+  .results-section {
+    padding: 0 10px 20px;
+  }
+
+  .tab-bar {
+    width: 100%;
+  }
+
+  .tab-btn {
+    flex: 1 1 auto;
+    text-align: center;
+    font-size: 0.8rem;
+    padding: 7px 10px;
+  }
+
+  .player-controls {
+    padding: 8px 10px;
+  }
+
+  .player-btns {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .step-card {
+    padding: 14px;
+  }
+
+  .formula-box {
+    font-size: 0.82rem;
+    padding: 10px;
+  }
 }
