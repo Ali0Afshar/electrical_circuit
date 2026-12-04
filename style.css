@@ -769,6 +769,10 @@ details.matrix-details pre {
     justify-content: space-between;
   }
 
+  .brand .phase-tag {
+    display: none;
+  }
+
   .brand h1 {
     font-size: 1rem;
   }
