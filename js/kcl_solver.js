@@ -271,6 +271,7 @@ export function solveKCL(netlist) {
     formula: solvedSummary,
     highlightNodes: nonGroundNodes,
     highlightBranches: [],
+    showFlow: true,
   });
 
   return {

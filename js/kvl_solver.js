@@ -164,11 +164,19 @@ function extractPlanarMeshes(model, netlist) {
         .map((he) => ({ branch: he.branch, dir: he.dir }));
 
       if (directedBranches.length > 0) {
+        const cycleSegments = cycle.map((he) => ({
+          p1: parseKey(he.from),
+          p2: parseKey(he.to),
+          fromKey: he.from,
+          toKey: he.to,
+          branchId: he.branch ? he.branch.id : null,
+        }));
         meshes.push({
           id: `M${meshCounter++}`,
           index: meshes.length,
           centroid: { x: cx / cycle.length, y: cy / cycle.length },
           directedBranches,
+          cycleSegments,
         });
       }
     }
@@ -383,6 +391,23 @@ export function solveKVL(model, netlist) {
     const eqFull = `${label}: ${eqTerms.join(" + ").replace(/\+ -/g, "- ")} = 0`;
     equations.push(eqFull);
 
+    // Collect full closed perimeter segments (including wires!) for this mesh/supermesh
+    const directedSet = new Set();
+    for (const mIdx of meshIndices) {
+      for (const seg of meshes[mIdx].cycleSegments) {
+        directedSet.add(`${seg.fromKey}|${seg.toKey}`);
+      }
+    }
+    const loopSegments = [];
+    for (const mIdx of meshIndices) {
+      for (const seg of meshes[mIdx].cycleSegments) {
+        // Keep only outer perimeter edges (skip internal shared edges of a supermesh)
+        if (!directedSet.has(`${seg.toKey}|${seg.fromKey}`)) {
+          loopSegments.push({ p1: seg.p1, p2: seg.p2 });
+        }
+      }
+    }
+
     loopSteps.push({
       title: meshIndices.length === 1
         ? `KVL around Mesh ${meshes[meshIndices[0]].id}`
@@ -392,6 +417,7 @@ export function solveKVL(model, netlist) {
       formula: eqFull,
       highlightNodes: [],
       highlightBranches: loopBranchIds,
+      highlightLoopSegments: loopSegments,
     });
   }
 
@@ -420,6 +446,34 @@ export function solveKVL(model, netlist) {
     };
   });
 
+  // Compute exact current & direction for every segment (wires + components) for proportional flow animation
+  const segCurrentMap = new Map();
+  meshes.forEach((m, mIdx) => {
+    const im = meshCurrentsArr[mIdx];
+    for (const seg of m.cycleSegments) {
+      const canon = seg.fromKey < seg.toKey ? `${seg.fromKey}|${seg.toKey}` : `${seg.toKey}|${seg.fromKey}`;
+      const sign = seg.fromKey < seg.toKey ? 1 : -1;
+      if (!segCurrentMap.has(canon)) {
+        segCurrentMap.set(canon, {
+          p1: seg.fromKey < seg.toKey ? seg.p1 : seg.p2,
+          p2: seg.fromKey < seg.toKey ? seg.p2 : seg.p1,
+          current: 0,
+        });
+      }
+      segCurrentMap.get(canon).current += sign * im;
+    }
+  });
+
+  const flowSegments = [];
+  for (const entry of segCurrentMap.values()) {
+    if (Math.abs(entry.current) < 1e-4) continue;
+    flowSegments.push(
+      entry.current >= 0
+        ? { p1: entry.p1, p2: entry.p2, current: entry.current }
+        : { p1: entry.p2, p2: entry.p1, current: -entry.current }
+    );
+  }
+
   const steps = [
     {
       title: `Step 1: Identify ${K} Independent Mesh${K > 1 ? "es" : ""}`,
@@ -440,6 +494,7 @@ export function solveKVL(model, netlist) {
       highlightNodes: [],
       highlightBranches: [],
       showMeshOverlays: true,
+      showFlow: true,
     },
   ];
 
@@ -447,6 +502,7 @@ export function solveKVL(model, netlist) {
     method: "KVL (Mesh)",
     meshes: meshResults,
     branchResults,
+    flowSegments,
     equations,
     steps,
     matrix: {

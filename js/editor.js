@@ -18,6 +18,7 @@ export class CircuitEditor {
     this.meshOverlays = null;
     this.branchOverlays = null;
     this.stepHighlight = null;
+    this.flowSegments = null;
     this.dragStart = null;
     this.isDragging = false;
     this.justDragged = false;
@@ -63,8 +64,14 @@ export class CircuitEditor {
       this.stepHighlight = {
         nodes: new Set(highlight.nodes || []),
         branches: new Set(highlight.branches || []),
+        loopSegments: highlight.loopSegments || null,
+        pointToNodeId: highlight.pointToNodeId || null,
       };
     }
+  }
+
+  setFlowSegments(flowSegments) {
+    this.flowSegments = flowSegments || null;
   }
 
   setExternalDragTool(tool) {
@@ -598,26 +605,77 @@ export class CircuitEditor {
       }
     }
 
-    // 2.55 Animated Branch Highlight Overlay
-    if (this.stepHighlight && this.stepHighlight.branches.size > 0) {
+    // 2.55 Animated Step Highlight Overlay (Closed Mesh Loops & KCL Nodes/Wires)
+    if (this.stepHighlight) {
       const animLayer = this._el("g", { class: "anim-layer", "pointer-events": "none" }, this.svg);
-      for (const comp of this.model.components) {
-        if (!this.stepHighlight.branches.has(comp.id) || !comp.p2) continue;
-        const p1 = this._gridToPx(comp.p1);
-        const p2 = this._gridToPx(comp.p2);
+
+      if (this.stepHighlight.loopSegments && this.stepHighlight.loopSegments.length > 0) {
+        // Draw full closed perimeter (including wires!) in clockwise order
+        for (const seg of this.stepHighlight.loopSegments) {
+          const p1 = this._gridToPx(seg.p1);
+          const p2 = this._gridToPx(seg.p2);
+          this._el("line", {
+            x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
+            stroke: "rgba(167, 139, 250, 0.28)",
+            "stroke-width": 11,
+            "stroke-linecap": "round",
+          }, animLayer);
+          this._el("line", {
+            x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
+            stroke: "#a78bfa",
+            "stroke-width": 3.2,
+            "stroke-linecap": "round",
+            class: "anim-flow-line",
+          }, animLayer);
+        }
+      } else if (this.stepHighlight.branches.size > 0 || this.stepHighlight.nodes.size > 0) {
+        for (const comp of this.model.components) {
+          if (!comp.p2) continue;
+          const isHighlightedBranch = this.stepHighlight.branches.has(comp.id);
+          const isHighlightedWire =
+            comp.type === ELEMENT_TYPES.WIRE &&
+            this.stepHighlight.pointToNodeId &&
+            this.stepHighlight.nodes.has(this.stepHighlight.pointToNodeId.get(`${comp.p1.x},${comp.p1.y}`));
+
+          if (!isHighlightedBranch && !isHighlightedWire) continue;
+
+          const p1 = this._gridToPx(comp.p1);
+          const p2 = this._gridToPx(comp.p2);
+          this._el("line", {
+            x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
+            stroke: "rgba(56, 189, 248, 0.25)",
+            "stroke-width": 10,
+            "stroke-linecap": "round",
+          }, animLayer);
+          this._el("line", {
+            x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
+            stroke: "#38bdf8",
+            "stroke-width": 3,
+            "stroke-linecap": "round",
+            class: "anim-flow-line",
+          }, animLayer);
+        }
+      }
+    }
+
+    // 2.58 Proportional Current Flow Dots Animation
+    if (this.flowSegments && this.flowSegments.length > 0) {
+      const flowLayer = this._el("g", { class: "flow-layer", "pointer-events": "none" }, this.svg);
+      const maxI = Math.max(...this.flowSegments.map((s) => s.current), 1e-6);
+
+      for (const seg of this.flowSegments) {
+        const p1 = this._gridToPx(seg.p1);
+        const p2 = this._gridToPx(seg.p2);
+        // Speed proportional to current: duration = base * (maxI / I)
+        const dur = Math.max(0.28, Math.min(3.5, 0.7 * (maxI / seg.current)));
         this._el("line", {
           x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
-          stroke: "rgba(56, 189, 248, 0.25)",
-          "stroke-width": 10,
+          stroke: "#34d399",
+          "stroke-width": 4.2,
           "stroke-linecap": "round",
-        }, animLayer);
-        this._el("line", {
-          x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
-          stroke: "#38bdf8",
-          "stroke-width": 3,
-          "stroke-linecap": "round",
-          class: "anim-flow-line",
-        }, animLayer);
+          class: "anim-flow-dots",
+          style: `animation-duration: ${dur.toFixed(2)}s;`,
+        }, flowLayer);
       }
     }
 

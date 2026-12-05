@@ -31,6 +31,9 @@ let activeTab = "kcl";
 let kclStepIdx = 0;
 let kvlStepIdx = 0;
 let playTimer = null;
+let showFlowEnabled = true;
+
+const btnToggleFlow = document.getElementById("btn-toggle-flow");
 
 const editor = new CircuitEditor(svgEl, model, updateUI);
 const tour = new GuidedTour();
@@ -140,7 +143,15 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
 document.getElementById("btn-stop-anim").addEventListener("click", () => {
   stopAutoPlay();
   editor.setStepHighlight(null);
+  editor.setFlowSegments(null);
   editor.render();
+});
+
+btnToggleFlow.addEventListener("click", () => {
+  showFlowEnabled = !showFlowEnabled;
+  btnToggleFlow.classList.toggle("active", showFlowEnabled);
+  btnToggleFlow.textContent = showFlowEnabled ? "⚡ Current Flow: ON" : "⚡ Current Flow: OFF";
+  applyActiveStepHighlight();
 });
 
 function stopAutoPlay() {
@@ -308,6 +319,7 @@ function updateUI() {
   editor.setMeshOverlays(null);
   editor.setBranchOverlays(null);
   editor.setStepHighlight(null);
+  editor.setFlowSegments(null);
   resultsSection.style.display = "none";
   editor.render();
 
@@ -433,17 +445,30 @@ function renderWalkthrough(container, steps, getIdx, setIdx) {
 }
 
 function applyActiveStepHighlight() {
+  const flow = lastKvlRes && lastKvlRes.flowSegments ? lastKvlRes.flowSegments : null;
+
   if (activeTab === "kcl" && lastKclRes && lastKclRes.steps) {
     const s = lastKclRes.steps[kclStepIdx];
     editor.setMeshOverlays(null);
-    editor.setStepHighlight({ nodes: s.highlightNodes, branches: s.highlightBranches });
+    editor.setStepHighlight({
+      nodes: s.highlightNodes,
+      branches: s.highlightBranches,
+      pointToNodeId: lastNetlist ? lastNetlist.pointToNodeId : null,
+    });
+    editor.setFlowSegments(showFlowEnabled && s.showFlow ? flow : null);
   } else if (activeTab === "kvl" && lastKvlRes && lastKvlRes.steps) {
     const s = lastKvlRes.steps[kvlStepIdx];
     editor.setMeshOverlays(s.showMeshOverlays ? lastKvlRes.meshes : null);
-    editor.setStepHighlight({ nodes: s.highlightNodes, branches: s.highlightBranches });
+    editor.setStepHighlight({
+      nodes: s.highlightNodes,
+      branches: s.highlightBranches,
+      loopSegments: s.highlightLoopSegments || null,
+    });
+    editor.setFlowSegments(showFlowEnabled && s.showFlow ? flow : null);
   } else {
     editor.setMeshOverlays(lastKvlRes ? lastKvlRes.meshes : null);
     editor.setStepHighlight(null);
+    editor.setFlowSegments(showFlowEnabled ? flow : null);
   }
   editor.render();
 }

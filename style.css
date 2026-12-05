@@ -642,6 +642,21 @@ details.matrix-details pre {
   animation: flowDash 0.7s linear infinite;
 }
 
+@keyframes flowDots {
+  from {
+    stroke-dashoffset: 20;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.anim-flow-dots {
+  stroke-dasharray: 1 19;
+  animation: flowDots 0.7s linear infinite;
+  filter: drop-shadow(0 0 3px rgba(52, 211, 153, 0.85));
+}
+
 @keyframes pulseNode {
   0%, 100% {
     transform: scale(1);
