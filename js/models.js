@@ -179,8 +179,88 @@ export class CircuitModel {
       p2: meta.twoTerminal ? { x: p2.x, y: p2.y } : null,
     };
 
+    if (type !== ELEMENT_TYPES.WIRE && meta.twoTerminal) {
+      this._splitWiresUnderComponent(p1, p2);
+    }
+
     this.components.push(component);
     return component;
+  }
+
+  /**
+   * Splits any existing collinear wire overlapping [p1, p2] so placing an element
+   * on top of a wire does not short-circuit the new element.
+   */
+  _splitWiresUnderComponent(p1, p2) {
+    const isHoriz = p1.y === p2.y;
+    const isVert = p1.x === p2.x;
+    if (!isHoriz && !isVert) return;
+
+    const cMin = isHoriz ? Math.min(p1.x, p2.x) : Math.min(p1.y, p2.y);
+    const cMax = isHoriz ? Math.max(p1.x, p2.x) : Math.max(p1.y, p2.y);
+    const fixedCoord = isHoriz ? p1.y : p1.x;
+
+    const newWires = [];
+    this.components = this.components.filter((c) => {
+      if (c.type !== ELEMENT_TYPES.WIRE) return true;
+      if (isHoriz && c.p1.y === fixedCoord && c.p2.y === fixedCoord) {
+        const wMin = Math.min(c.p1.x, c.p2.x);
+        const wMax = Math.max(c.p1.x, c.p2.x);
+        if (wMin < cMax && wMax > cMin) {
+          if (wMin < cMin) {
+            newWires.push({ p1: { x: wMin, y: fixedCoord }, p2: { x: cMin, y: fixedCoord } });
+          }
+          if (wMax > cMax) {
+            newWires.push({ p1: { x: cMax, y: fixedCoord }, p2: { x: wMax, y: fixedCoord } });
+          }
+          return false;
+        }
+      } else if (isVert && c.p1.x === fixedCoord && c.p2.x === fixedCoord) {
+        const wMin = Math.min(c.p1.y, c.p2.y);
+        const wMax = Math.max(c.p1.y, c.p2.y);
+        if (wMin < cMax && wMax > cMin) {
+          if (wMin < cMin) {
+            newWires.push({ p1: { x: fixedCoord, y: wMin }, p2: { x: fixedCoord, y: cMin } });
+          }
+          if (wMax > cMax) {
+            newWires.push({ p1: { x: fixedCoord, y: cMax }, p2: { x: fixedCoord, y: wMax } });
+          }
+          return false;
+        }
+      }
+      return true;
+    });
+
+    for (const nw of newWires) {
+      this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: nw.p1, p2: nw.p2 });
+    }
+  }
+
+  duplicateComponent(id) {
+    const comp = this.getById(id);
+    if (!comp) return null;
+    const offsets = [
+      { dx: 0, dy: 1 },
+      { dx: 0, dy: -1 },
+      { dx: 1, dy: 0 },
+      { dx: -1, dy: 0 },
+    ];
+    for (const { dx, dy } of offsets) {
+      const np1 = { x: comp.p1.x + dx, y: comp.p1.y + dy };
+      const np2 = comp.p2 ? { x: comp.p2.x + dx, y: comp.p2.y + dy } : null;
+      const inBounds = (pt) => pt.x >= 0 && pt.x < this.cols && pt.y >= 0 && pt.y < this.rows;
+      if (inBounds(np1) && (!np2 || inBounds(np2))) {
+        return this.addComponent({
+          type: comp.type,
+          p1: np1,
+          p2: np2,
+          value: comp.value,
+          ctrlId: comp.ctrlId,
+          initValue: comp.initValue,
+        });
+      }
+    }
+    return null;
   }
 
   updateInitValue(id, initVal) {

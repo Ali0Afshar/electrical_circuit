@@ -35,6 +35,8 @@ const waveformLegend = document.getElementById("waveform-legend");
 const transientWalkthroughEl = document.getElementById("transient-walkthrough");
 const transientDurationInput = document.getElementById("transient-duration");
 const btnPlayTransient = document.getElementById("btn-play-transient");
+const floatingToolbar = document.getElementById("floating-toolbar");
+const contextMenuEl = document.getElementById("comp-context-menu");
 
 let lastNetlist = null;
 let lastKclRes = null;
@@ -125,6 +127,20 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     editor.undo();
     return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+    if (editor.selectedId) {
+      e.preventDefault();
+      editor.saveHistory();
+      const dup = model.duplicateComponent(editor.selectedId);
+      if (dup) editor.selectedId = dup.id;
+      editor.render();
+      updateUI();
+    }
+    return;
+  }
+  if (e.key === "Escape") {
+    hideContextMenu();
   }
   const keyMap = {
     s: "select",
@@ -260,6 +276,7 @@ function updateUI() {
       <div style="display:flex; gap:8px; margin-top:4px; flex-wrap:wrap;">
         ${selected.p2 ? `<button class="btn" id="btn-rotate" style="flex:1; justify-content:center;">↻ Rotate 90°</button>` : ""}
         ${canFlip ? `<button class="btn" id="btn-flip" style="flex:1; justify-content:center;">⇄ Flip Polarity</button>` : ""}
+        <button class="btn" id="btn-dup-sel" style="flex:1; justify-content:center;" title="Ctrl+D">⧉ Duplicate</button>
         <button class="btn danger" id="btn-del-sel" style="flex:1; justify-content:center;">🗑 Delete</button>
       </div>
     `;
@@ -311,6 +328,14 @@ function updateUI() {
         updateUI();
       });
     }
+
+    document.getElementById("btn-dup-sel").addEventListener("click", () => {
+      editor.saveHistory();
+      const dup = model.duplicateComponent(selected.id);
+      if (dup) editor.selectedId = dup.id;
+      editor.render();
+      updateUI();
+    });
 
     document.getElementById("btn-del-sel").addEventListener("click", () => {
       editor.saveHistory();
@@ -387,7 +412,182 @@ function updateUI() {
       })
       .join("");
   }
+
+  renderFloatingToolbar(selected);
 }
+
+function renderFloatingToolbar(selected) {
+  if (!selected || editor.activeTool !== "select") {
+    floatingToolbar.style.display = "none";
+    return;
+  }
+
+  const anchor = editor.getComponentScreenAnchor(selected);
+  if (!anchor) {
+    floatingToolbar.style.display = "none";
+    return;
+  }
+
+  const meta = ELEMENT_META[selected.type];
+  const hasValue = selected.type !== ELEMENT_TYPES.WIRE && selected.type !== ELEMENT_TYPES.GROUND;
+  const isDep = DEPENDENT_TYPES.has(selected.type);
+  const canFlip =
+    selected.type === ELEMENT_TYPES.VOLTAGE_SOURCE ||
+    selected.type === ELEMENT_TYPES.CURRENT_SOURCE ||
+    isDep;
+
+  floatingToolbar.innerHTML = `
+    <span class="ft-id">${selected.id}</span>
+    ${hasValue ? `<input id="ft-val" type="number" step="any" value="${selected.value}" title="${meta.unit}" />` : ""}
+    ${selected.p2 ? `<button class="ft-btn" id="ft-rot" title="Rotate 90°">↻</button>` : ""}
+    ${canFlip ? `<button class="ft-btn" id="ft-flip" title="Flip Polarity">⇄</button>` : ""}
+    <button class="ft-btn" id="ft-dup" title="Duplicate (Ctrl+D)">⧉</button>
+    <button class="ft-btn danger" id="ft-del" title="Delete">🗑</button>
+  `;
+
+  floatingToolbar.style.display = "flex";
+  const topPos = Math.max(56, anchor.y - 26);
+  const leftPos = Math.max(110, Math.min(window.innerWidth - 110, anchor.x));
+  floatingToolbar.style.left = `${leftPos}px`;
+  floatingToolbar.style.top = `${topPos}px`;
+
+  if (hasValue) {
+    const ftVal = document.getElementById("ft-val");
+    ftVal.addEventListener("change", () => {
+      editor.saveHistory();
+      model.updateValue(selected.id, ftVal.value);
+      editor.render();
+      updateUI();
+    });
+  }
+  if (selected.p2) {
+    document.getElementById("ft-rot").addEventListener("click", () => {
+      editor.saveHistory();
+      model.rotateComponent(selected.id);
+      editor.render();
+      updateUI();
+    });
+  }
+  if (canFlip) {
+    document.getElementById("ft-flip").addEventListener("click", () => {
+      editor.saveHistory();
+      model.flipPolarity(selected.id);
+      editor.render();
+      updateUI();
+    });
+  }
+  document.getElementById("ft-dup").addEventListener("click", () => {
+    editor.saveHistory();
+    const dup = model.duplicateComponent(selected.id);
+    if (dup) editor.selectedId = dup.id;
+    editor.render();
+    updateUI();
+  });
+  document.getElementById("ft-del").addEventListener("click", () => {
+    editor.saveHistory();
+    model.removeById(selected.id);
+    editor.selectedId = null;
+    editor.render();
+    updateUI();
+  });
+}
+
+function hideContextMenu() {
+  contextMenuEl.style.display = "none";
+}
+
+function showContextMenu(compId, clientX, clientY) {
+  const comp = model.getById(compId);
+  if (!comp) return;
+
+  const hasValue = comp.type !== ELEMENT_TYPES.WIRE && comp.type !== ELEMENT_TYPES.GROUND;
+  const isDep = DEPENDENT_TYPES.has(comp.type);
+  const canFlip =
+    comp.type === ELEMENT_TYPES.VOLTAGE_SOURCE ||
+    comp.type === ELEMENT_TYPES.CURRENT_SOURCE ||
+    isDep;
+
+  contextMenuEl.innerHTML = `
+    ${hasValue ? `<button id="cm-edit"><span>✏️ Edit Value</span></button>` : ""}
+    ${comp.p2 ? `<button id="cm-rot"><span>↻ Rotate 90°</span></button>` : ""}
+    ${canFlip ? `<button id="cm-flip"><span>⇄ Flip Polarity</span></button>` : ""}
+    <button id="cm-dup"><span>⧉ Duplicate</span><span style="color:var(--muted);font-size:0.74rem;">Ctrl+D</span></button>
+    <button id="cm-del" class="danger"><span>🗑 Delete</span><span style="font-size:0.74rem;">Del</span></button>
+  `;
+
+  contextMenuEl.style.display = "flex";
+  const mw = 185;
+  const mh = contextMenuEl.offsetHeight || 160;
+  contextMenuEl.style.left = `${Math.min(window.innerWidth - mw - 10, clientX)}px`;
+  contextMenuEl.style.top = `${Math.min(window.innerHeight - mh - 10, clientY)}px`;
+
+  if (hasValue) {
+    document.getElementById("cm-edit").addEventListener("click", () => {
+      hideContextMenu();
+      const inp = document.getElementById("ft-val") || document.getElementById("prop-val");
+      if (inp) {
+        inp.focus();
+        inp.select();
+      }
+    });
+  }
+  if (comp.p2) {
+    document.getElementById("cm-rot").addEventListener("click", () => {
+      hideContextMenu();
+      editor.saveHistory();
+      model.rotateComponent(comp.id);
+      editor.render();
+      updateUI();
+    });
+  }
+  if (canFlip) {
+    document.getElementById("cm-flip").addEventListener("click", () => {
+      hideContextMenu();
+      editor.saveHistory();
+      model.flipPolarity(comp.id);
+      editor.render();
+      updateUI();
+    });
+  }
+  document.getElementById("cm-dup").addEventListener("click", () => {
+    hideContextMenu();
+    editor.saveHistory();
+    const dup = model.duplicateComponent(comp.id);
+    if (dup) editor.selectedId = dup.id;
+    editor.render();
+    updateUI();
+  });
+  document.getElementById("cm-del").addEventListener("click", () => {
+    hideContextMenu();
+    editor.saveHistory();
+    model.removeById(comp.id);
+    editor.selectedId = null;
+    editor.render();
+    updateUI();
+  });
+}
+
+editor.setContextMenuHandler((compId, x, y) => {
+  showContextMenu(compId, x, y);
+});
+
+window.addEventListener("click", (e) => {
+  if (!e.target.closest("#comp-context-menu")) {
+    hideContextMenu();
+  }
+});
+
+window.addEventListener("scroll", () => {
+  const sel = editor.selectedId ? model.getById(editor.selectedId) : null;
+  renderFloatingToolbar(sel);
+  hideContextMenu();
+});
+
+window.addEventListener("resize", () => {
+  const sel = editor.selectedId ? model.getById(editor.selectedId) : null;
+  renderFloatingToolbar(sel);
+  hideContextMenu();
+});
 
 function formatMatrixBlock(matrix) {
   const { A, b, labels } = matrix;

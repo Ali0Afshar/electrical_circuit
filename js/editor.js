@@ -25,6 +25,7 @@ export class CircuitEditor {
     this.editDrag = null;
     this.externalDragTool = null;
     this.dropPreview = null;
+    this.onContextMenu = null;
     this.history = [];
 
     this.width = (model.cols - 1) * CELL + PAD * 2;
@@ -77,6 +78,34 @@ export class CircuitEditor {
   setExternalDragTool(tool) {
     this.externalDragTool = tool;
     this.dropPreview = null;
+  }
+
+  setContextMenuHandler(fn) {
+    this.onContextMenu = fn;
+  }
+
+  getComponentScreenAnchor(comp) {
+    if (!comp) return null;
+    const rect = this.svg.getBoundingClientRect();
+    const scaleX = rect.width / this.width;
+    const scaleY = rect.height / this.height;
+    const mx = comp.p2 ? (comp.p1.x + comp.p2.x) / 2 : comp.p1.x;
+    const my = comp.p2 ? (comp.p1.y + comp.p2.y) / 2 : comp.p1.y;
+    const svgPx = this._gridToPx({ x: mx, y: my });
+    return {
+      x: rect.left + svgPx.x * scaleX,
+      y: rect.top + svgPx.y * scaleY,
+    };
+  }
+
+  _placeWirePath(start, end) {
+    if (start.x === end.x || start.y === end.y) {
+      return this.model.addComponent({ type: ELEMENT_TYPES.WIRE, p1: start, p2: end });
+    }
+    // L-shape routing: horizontal first, then vertical
+    const corner = { x: end.x, y: start.y };
+    this.model.addComponent({ type: ELEMENT_TYPES.WIRE, p1: start, p2: corner });
+    return this.model.addComponent({ type: ELEMENT_TYPES.WIRE, p1: corner, p2: end });
   }
 
   _computeDropPlacement(tool, pt) {
@@ -267,7 +296,12 @@ export class CircuitEditor {
         this.pendingStart = this.dragStart;
       }
 
-      const snapped = this.pendingStart && pt ? this._snapOrthogonal(this.pendingStart, pt) : pt;
+      const snapped =
+        this.pendingStart && pt
+          ? this.activeTool === ELEMENT_TYPES.WIRE
+            ? pt
+            : this._snapOrthogonal(this.pendingStart, pt)
+          : pt;
       const changed =
         (snapped === null) !== (this.hoverPoint === null) ||
         (snapped && this.hoverPoint && (snapped.x !== this.hoverPoint.x || snapped.y !== this.hoverPoint.y));
@@ -294,14 +328,21 @@ export class CircuitEditor {
       if (!this.dragStart) return;
       if (this.isDragging) {
         const pt = this._pxToGrid(e.clientX, e.clientY);
-        const endPt = pt ? this._snapOrthogonal(this.dragStart, pt) : null;
+        const endPt = pt
+          ? this.activeTool === ELEMENT_TYPES.WIRE
+            ? pt
+            : this._snapOrthogonal(this.dragStart, pt)
+          : null;
         if (endPt && (endPt.x !== this.dragStart.x || endPt.y !== this.dragStart.y)) {
           this.saveHistory();
-          const added = this.model.addComponent({
-            type: this.activeTool,
-            p1: this.dragStart,
-            p2: endPt,
-          });
+          const added =
+            this.activeTool === ELEMENT_TYPES.WIRE
+              ? this._placeWirePath(this.dragStart, endPt)
+              : this.model.addComponent({
+                  type: this.activeTool,
+                  p1: this.dragStart,
+                  p2: endPt,
+                });
           if (added) this.selectedId = added.id;
           this.justDragged = true;
           setTimeout(() => { this.justDragged = false; }, 50);
@@ -426,6 +467,15 @@ export class CircuitEditor {
         e.preventDefault();
         this.pendingStart = null;
         this.render();
+        return;
+      }
+      const compGroup = e.target.closest("[data-comp-id]");
+      if (compGroup && typeof this.onContextMenu === "function") {
+        e.preventDefault();
+        const compId = compGroup.getAttribute("data-comp-id");
+        this.activeTool = "select";
+        this.selectComponent(compId);
+        this.onContextMenu(compId, e.clientX, e.clientY);
       }
     });
 
@@ -492,18 +542,22 @@ export class CircuitEditor {
         this.pendingStart = pt;
         this.render();
       } else {
-        const endPt = this._snapOrthogonal(this.pendingStart, pt);
+        const endPt =
+          this.activeTool === ELEMENT_TYPES.WIRE ? pt : this._snapOrthogonal(this.pendingStart, pt);
         if (endPt.x === this.pendingStart.x && endPt.y === this.pendingStart.y) {
           this.pendingStart = null;
           this.render();
           return;
         }
         this.saveHistory();
-        const added = this.model.addComponent({
-          type: this.activeTool,
-          p1: this.pendingStart,
-          p2: endPt,
-        });
+        const added =
+          this.activeTool === ELEMENT_TYPES.WIRE
+            ? this._placeWirePath(this.pendingStart, endPt)
+            : this.model.addComponent({
+                type: this.activeTool,
+                p1: this.pendingStart,
+                p2: endPt,
+              });
         this.pendingStart = null;
         if (added) {
           this.selectedId = added.id;
@@ -735,23 +789,17 @@ export class CircuitEditor {
       }
     }
 
-    // 3. Pending placement preview or Drag-and-Drop preview
-    if (this.dropPreview) {
-      const p1Px = this._gridToPx(this.dropPreview.p1);
-      if (this.dropPreview.p2) {
-        const p2Px = this._gridToPx(this.dropPreview.p2);
-        this._el("line", {
-          x1: p1Px.x, y1: p1Px.y, x2: p2Px.x, y2: p2Px.y,
-          stroke: "#34d399", "stroke-width": 3, "stroke-dasharray": "6 4",
-        }, this.svg);
-        this._el("circle", { cx: p1Px.x, cy: p1Px.y, r: 5, fill: "#34d399" }, this.svg);
-        this._el("circle", { cx: p2Px.x, cy: p2Px.y, r: 5, fill: "#34d399" }, this.svg);
-      } else {
-        this._el("circle", {
-          cx: p1Px.x, cy: p1Px.y, r: 7,
-          fill: "rgba(52, 211, 153, 0.35)", stroke: "#34d399", "stroke-width": 2,
-        }, this.svg);
-      }
+    // 3. Pending placement preview or Drag-and-Drop Ghost Symbol preview
+    if (this.dropPreview && this.externalDragTool) {
+      const ghostLayer = this._el("g", { opacity: "0.65", "pointer-events": "none" }, this.svg);
+      const meta = ELEMENT_META[this.externalDragTool];
+      this._drawComponent({
+        id: `${meta.prefix}?`,
+        type: this.externalDragTool,
+        value: meta.defaultValue,
+        p1: this.dropPreview.p1,
+        p2: this.dropPreview.p2,
+      }, ghostLayer, false);
     } else if (this.pendingStart) {
       const startPx = this._gridToPx(this.pendingStart);
       this._el("circle", {
@@ -760,11 +808,31 @@ export class CircuitEditor {
       }, this.svg);
 
       if (this.hoverPoint && (this.hoverPoint.x !== this.pendingStart.x || this.hoverPoint.y !== this.pendingStart.y)) {
-        const endPx = this._gridToPx(this.hoverPoint);
-        this._el("line", {
-          x1: startPx.x, y1: startPx.y, x2: endPx.x, y2: endPx.y,
-          stroke: "#38bdf8", "stroke-width": 2.5, "stroke-dasharray": "6 4",
-        }, this.svg);
+        if (this.activeTool === ELEMENT_TYPES.WIRE) {
+          const endPx = this._gridToPx(this.hoverPoint);
+          if (this.hoverPoint.x !== this.pendingStart.x && this.hoverPoint.y !== this.pendingStart.y) {
+            const cornerPx = this._gridToPx({ x: this.hoverPoint.x, y: this.pendingStart.y });
+            this._el("polyline", {
+              points: `${startPx.x},${startPx.y} ${cornerPx.x},${cornerPx.y} ${endPx.x},${endPx.y}`,
+              fill: "none", stroke: "#38bdf8", "stroke-width": 2.5, "stroke-dasharray": "6 4",
+            }, this.svg);
+          } else {
+            this._el("line", {
+              x1: startPx.x, y1: startPx.y, x2: endPx.x, y2: endPx.y,
+              stroke: "#38bdf8", "stroke-width": 2.5, "stroke-dasharray": "6 4",
+            }, this.svg);
+          }
+        } else {
+          const ghostLayer = this._el("g", { opacity: "0.65", "pointer-events": "none" }, this.svg);
+          const meta = ELEMENT_META[this.activeTool];
+          this._drawComponent({
+            id: `${meta.prefix}?`,
+            type: this.activeTool,
+            value: meta.defaultValue,
+            p1: this.pendingStart,
+            p2: this.hoverPoint,
+          }, ghostLayer, false);
+        }
       }
     } else if (this.hoverPoint && this.activeTool !== "select" && this.activeTool !== "delete") {
       const hp = this._gridToPx(this.hoverPoint);
