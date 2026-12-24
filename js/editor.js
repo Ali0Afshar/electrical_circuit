@@ -1,4 +1,4 @@
-import { ELEMENT_TYPES, ELEMENT_META, DEPENDENT_TYPES } from "./models.js";
+import { ELEMENT_TYPES, ELEMENT_META, DEPENDENT_TYPES, formatEngineeringValue } from "./models.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const CELL = 60;
@@ -11,7 +11,7 @@ export class CircuitEditor {
     this.onChange = onChange;
 
     this.activeTool = "resistor";
-    this.selectedId = null;
+    this.selectedIds = new Set();
     this.pendingStart = null;
     this.hoverPoint = null;
     this.nodeRepresentatives = null;
@@ -23,18 +23,65 @@ export class CircuitEditor {
     this.dragStart = null;
     this.isDragging = false;
     this.justDragged = false;
+    this.isErasing = false;
+    this.eraseSaved = false;
     this.editDrag = null;
+    this.marquee = null;
+    this.panDrag = null;
     this.externalDragTool = null;
     this.dropPreview = null;
+    this.dropOrientation = "horizontal";
     this.onContextMenu = null;
     this.history = [];
+    this.redoHistory = [];
 
     this.width = (model.cols - 1) * CELL + PAD * 2;
     this.height = (model.rows - 1) * CELL + PAD * 2;
-    this.svg.setAttribute("viewBox", `0 0 ${this.width} ${this.height}`);
+    this.zoom = 1;
+    this.panX = 0;
+    this.panY = 0;
+    this._updateViewBox();
 
     this._bindEvents();
     this.render();
+  }
+
+  get selectedId() {
+    return this.selectedIds.size > 0 ? Array.from(this.selectedIds)[0] : null;
+  }
+
+  set selectedId(val) {
+    this.selectedIds.clear();
+    if (val) this.selectedIds.add(val);
+  }
+
+  _updateViewBox() {
+    const vbW = this.width / this.zoom;
+    const vbH = this.height / this.zoom;
+    this.svg.setAttribute("viewBox", `${this.panX} ${this.panY} ${vbW} ${vbH}`);
+  }
+
+  setZoom(newZoom) {
+    const clamped = Math.max(0.75, Math.min(2.2, newZoom));
+    const oldW = this.width / this.zoom;
+    const oldH = this.height / this.zoom;
+    const newW = this.width / clamped;
+    const newH = this.height / clamped;
+    this.panX += (oldW - newW) / 2;
+    this.panY += (oldH - newH) / 2;
+    this.zoom = clamped;
+    this._updateViewBox();
+    this.render();
+    this._notify();
+  }
+
+  resetView() {
+    this.zoom = 1;
+    this.panX = 0;
+    this.panY = 0;
+    this._updateViewBox();
+    this.render();
+    this._notify();
   }
 
   setTool(tool) {
@@ -93,14 +140,16 @@ export class CircuitEditor {
   getComponentScreenAnchor(comp) {
     if (!comp) return null;
     const rect = this.svg.getBoundingClientRect();
-    const scaleX = rect.width / this.width;
-    const scaleY = rect.height / this.height;
+    const vbW = this.width / this.zoom;
+    const vbH = this.height / this.zoom;
+    const scaleX = rect.width / vbW;
+    const scaleY = rect.height / vbH;
     const mx = comp.p2 ? (comp.p1.x + comp.p2.x) / 2 : comp.p1.x;
     const my = comp.p2 ? (comp.p1.y + comp.p2.y) / 2 : comp.p1.y;
     const svgPx = this._gridToPx({ x: mx, y: my });
     return {
-      x: rect.left + svgPx.x * scaleX,
-      y: rect.top + svgPx.y * scaleY,
+      x: rect.left + (svgPx.x - this.panX) * scaleX,
+      y: rect.top + (svgPx.y - this.panY) * scaleY,
     };
   }
 
@@ -108,7 +157,6 @@ export class CircuitEditor {
     if (start.x === end.x || start.y === end.y) {
       return this.model.addComponent({ type: ELEMENT_TYPES.WIRE, p1: start, p2: end });
     }
-    // L-shape routing: horizontal first, then vertical
     const corner = { x: end.x, y: start.y };
     this.model.addComponent({ type: ELEMENT_TYPES.WIRE, p1: start, p2: corner });
     return this.model.addComponent({ type: ELEMENT_TYPES.WIRE, p1: corner, p2: end });
@@ -118,6 +166,18 @@ export class CircuitEditor {
     if (!pt || !tool) return null;
     if (tool === ELEMENT_TYPES.GROUND) {
       return { p1: pt, p2: null };
+    }
+    if (this.dropOrientation === "vertical") {
+      let y1 = pt.y - 1;
+      let y2 = pt.y + 1;
+      if (y1 < 0) {
+        y1 = 0;
+        y2 = 2;
+      } else if (y2 >= this.model.rows) {
+        y2 = this.model.rows - 1;
+        y1 = y2 - 2;
+      }
+      return { p1: { x: pt.x, y: y1 }, p2: { x: pt.x, y: y2 } };
     }
     let x1 = pt.x - 1;
     let x2 = pt.x + 1;
@@ -132,7 +192,8 @@ export class CircuitEditor {
   }
 
   selectComponent(id) {
-    this.selectedId = id;
+    this.selectedIds.clear();
+    if (id) this.selectedIds.add(id);
     this.render();
     this._notify();
   }
@@ -142,16 +203,62 @@ export class CircuitEditor {
       components: this.model.components,
       counters: this.model.counters,
     }));
-    if (this.history.length > 30) this.history.shift();
+    if (this.history.length > 40) this.history.shift();
+    this.redoHistory = [];
   }
 
   undo() {
     if (this.history.length === 0) return false;
+    this.redoHistory.push(JSON.stringify({
+      components: this.model.components,
+      counters: this.model.counters,
+    }));
     const prev = JSON.parse(this.history.pop());
     this.model.components = prev.components;
     this.model.counters = prev.counters;
-    this.selectedId = null;
+    this.selectedIds.clear();
     this.pendingStart = null;
+    this.render();
+    this._notify();
+    return true;
+  }
+
+  redo() {
+    if (this.redoHistory.length === 0) return false;
+    this.history.push(JSON.stringify({
+      components: this.model.components,
+      counters: this.model.counters,
+    }));
+    const nxt = JSON.parse(this.redoHistory.pop());
+    this.model.components = nxt.components;
+    this.model.counters = nxt.counters;
+    this.selectedIds.clear();
+    this.pendingStart = null;
+    this.render();
+    this._notify();
+    return true;
+  }
+
+  nudgeSelected(dx, dy) {
+    if (this.selectedIds.size === 0) return false;
+    const comps = Array.from(this.selectedIds).map((id) => this.model.getById(id)).filter(Boolean);
+    if (comps.length === 0) return false;
+
+    for (const c of comps) {
+      const pts = c.p2 ? [c.p1, c.p2] : [c.p1];
+      for (const p of pts) {
+        if (p.x + dx < 0 || p.x + dx >= this.model.cols || p.y + dy < 0 || p.y + dy >= this.model.rows) {
+          return false;
+        }
+      }
+    }
+
+    this.saveHistory();
+    for (const c of comps) {
+      c.p1 = { x: c.p1.x + dx, y: c.p1.y + dy };
+      if (c.p2) c.p2 = { x: c.p2.x + dx, y: c.p2.y + dy };
+    }
+    this.model.mergeCollinearWires();
     this.render();
     this._notify();
     return true;
@@ -164,13 +271,18 @@ export class CircuitEditor {
     };
   }
 
-  _pxToGrid(clientX, clientY) {
+  _pxToSvg(clientX, clientY) {
     const rect = this.svg.getBoundingClientRect();
-    const scaleX = this.width / rect.width;
-    const scaleY = this.height / rect.height;
-    const svgX = (clientX - rect.left) * scaleX;
-    const svgY = (clientY - rect.top) * scaleY;
+    const vbW = this.width / this.zoom;
+    const vbH = this.height / this.zoom;
+    return {
+      x: this.panX + (clientX - rect.left) * (vbW / rect.width),
+      y: this.panY + (clientY - rect.top) * (vbH / rect.height),
+    };
+  }
 
+  _pxToGrid(clientX, clientY) {
+    const { x: svgX, y: svgY } = this._pxToSvg(clientX, clientY);
     const gx = Math.round((svgX - PAD) / CELL);
     const gy = Math.round((svgY - PAD) / CELL);
 
@@ -218,13 +330,28 @@ export class CircuitEditor {
           const compId = compGroup.getAttribute("data-comp-id");
           const comp = this.model.getById(compId);
           if (comp) {
-            this.selectedId = compId;
+            if (e.shiftKey) {
+              if (this.selectedIds.has(compId)) this.selectedIds.delete(compId);
+              else this.selectedIds.add(compId);
+            } else if (!this.selectedIds.has(compId)) {
+              this.selectedIds.clear();
+              this.selectedIds.add(compId);
+            }
+            const origMap = new Map();
+            for (const sid of this.selectedIds) {
+              const sc = this.model.getById(sid);
+              if (sc) {
+                origMap.set(sid, {
+                  p1: { ...sc.p1 },
+                  p2: sc.p2 ? { ...sc.p2 } : null,
+                });
+              }
+            }
             this.editDrag = {
               mode: "move",
               id: compId,
               startPt: pt,
-              origP1: { ...comp.p1 },
-              origP2: comp.p2 ? { ...comp.p2 } : null,
+              origMap,
               saved: false,
             };
             this.render();
@@ -232,14 +359,29 @@ export class CircuitEditor {
             return;
           }
         }
+        // Start marquee box selection on empty canvas
+        const svgPt = this._pxToSvg(e.clientX, e.clientY);
+        this.marquee = { x1: svgPt.x, y1: svgPt.y, x2: svgPt.x, y2: svgPt.y };
         return;
       }
 
-      if (
-        this.activeTool === "delete" ||
-        this.activeTool === ELEMENT_TYPES.GROUND ||
-        this.pendingStart
-      ) {
+      if (this.activeTool === "delete") {
+        this.isErasing = true;
+        this.eraseSaved = false;
+        const compGroup = e.target.closest("[data-comp-id]");
+        if (compGroup) {
+          const compId = compGroup.getAttribute("data-comp-id");
+          this.saveHistory();
+          this.eraseSaved = true;
+          this.model.removeById(compId);
+          this.selectedIds.delete(compId);
+          this.render();
+          this._notify();
+        }
+        return;
+      }
+
+      if (this.activeTool === ELEMENT_TYPES.GROUND || this.pendingStart) {
         return;
       }
       const pt = this._pxToGrid(e.clientX, e.clientY);
@@ -249,20 +391,58 @@ export class CircuitEditor {
       }
     });
 
+    this.svg.addEventListener("wheel", (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.12 : 0.89;
+        this.setZoom(this.zoom * factor);
+      }
+    }, { passive: false });
+
     this.svg.addEventListener("mousemove", (e) => {
+      if (this.marquee) {
+        const svgPt = this._pxToSvg(e.clientX, e.clientY);
+        this.marquee.x2 = svgPt.x;
+        this.marquee.y2 = svgPt.y;
+        this.render();
+        return;
+      }
+
+      if (this.isErasing) {
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const compGroup = el && el.closest("[data-comp-id]");
+        if (compGroup) {
+          const compId = compGroup.getAttribute("data-comp-id");
+          if (!this.eraseSaved) {
+            this.saveHistory();
+            this.eraseSaved = true;
+          }
+          this.model.removeById(compId);
+          this.selectedIds.delete(compId);
+          this.justDragged = true;
+          this.render();
+          this._notify();
+        }
+        return;
+      }
+
       const pt = this._pxToGrid(e.clientX, e.clientY);
 
       if (this.editDrag && pt) {
-        const comp = this.model.getById(this.editDrag.id);
-        if (!comp) return;
-
         if (this.editDrag.mode === "move") {
           let dx = pt.x - this.editDrag.startPt.x;
           let dy = pt.y - this.editDrag.startPt.y;
-          const minX = this.editDrag.origP2 ? Math.min(this.editDrag.origP1.x, this.editDrag.origP2.x) : this.editDrag.origP1.x;
-          const maxX = this.editDrag.origP2 ? Math.max(this.editDrag.origP1.x, this.editDrag.origP2.x) : this.editDrag.origP1.x;
-          const minY = this.editDrag.origP2 ? Math.min(this.editDrag.origP1.y, this.editDrag.origP2.y) : this.editDrag.origP1.y;
-          const maxY = this.editDrag.origP2 ? Math.max(this.editDrag.origP1.y, this.editDrag.origP2.y) : this.editDrag.origP1.y;
+
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+          for (const orig of this.editDrag.origMap.values()) {
+            const pts = orig.p2 ? [orig.p1, orig.p2] : [orig.p1];
+            for (const p of pts) {
+              if (p.x < minX) minX = p.x;
+              if (p.x > maxX) maxX = p.x;
+              if (p.y < minY) minY = p.y;
+              if (p.y > maxY) maxY = p.y;
+            }
+          }
 
           dx = Math.max(-minX, Math.min(this.model.cols - 1 - maxX, dx));
           dy = Math.max(-minY, Math.min(this.model.rows - 1 - maxY, dy));
@@ -272,13 +452,19 @@ export class CircuitEditor {
               this.saveHistory();
               this.editDrag.saved = true;
             }
-            comp.p1 = { x: this.editDrag.origP1.x + dx, y: this.editDrag.origP1.y + dy };
-            if (comp.p2 && this.editDrag.origP2) {
-              comp.p2 = { x: this.editDrag.origP2.x + dx, y: this.editDrag.origP2.y + dy };
+            for (const [sid, orig] of this.editDrag.origMap.entries()) {
+              const sc = this.model.getById(sid);
+              if (!sc) continue;
+              sc.p1 = { x: orig.p1.x + dx, y: orig.p1.y + dy };
+              if (sc.p2 && orig.p2) {
+                sc.p2 = { x: orig.p2.x + dx, y: orig.p2.y + dy };
+              }
             }
             this.render();
           }
         } else if (this.editDrag.mode === "handle") {
+          const comp = this.model.getById(this.editDrag.id);
+          if (!comp) return;
           const fixedPt = this.editDrag.handle === "p1" ? this.editDrag.origP2 : this.editDrag.origP1;
           const snappedEnd = this._snapOrthogonal(fixedPt, pt);
           if (snappedEnd.x !== fixedPt.x || snappedEnd.y !== fixedPt.y) {
@@ -319,10 +505,51 @@ export class CircuitEditor {
     });
 
     window.addEventListener("mouseup", (e) => {
+      if (this.marquee) {
+        const minX = Math.min(this.marquee.x1, this.marquee.x2);
+        const maxX = Math.max(this.marquee.x1, this.marquee.x2);
+        const minY = Math.min(this.marquee.y1, this.marquee.y2);
+        const maxY = Math.max(this.marquee.y1, this.marquee.y2);
+        const moved = Math.hypot(maxX - minX, maxY - minY) > 10;
+        this.marquee = null;
+        if (moved) {
+          this.selectedIds.clear();
+          for (const c of this.model.components) {
+            const p1Px = this._gridToPx(c.p1);
+            const p2Px = c.p2 ? this._gridToPx(c.p2) : p1Px;
+            const mx = (p1Px.x + p2Px.x) / 2;
+            const my = (p1Px.y + p2Px.y) / 2;
+            if (mx >= minX && mx <= maxX && my >= minY && my <= maxY) {
+              this.selectedIds.add(c.id);
+            }
+          }
+          this.justDragged = true;
+          setTimeout(() => { this.justDragged = false; }, 50);
+          this.render();
+          this._notify();
+          return;
+        }
+        this.render();
+      }
+
+      if (this.isErasing) {
+        const didErase = this.eraseSaved;
+        this.isErasing = false;
+        this.eraseSaved = false;
+        if (didErase) {
+          this.model.mergeCollinearWires();
+          setTimeout(() => { this.justDragged = false; }, 50);
+          this.render();
+          this._notify();
+        }
+        return;
+      }
+
       if (this.editDrag) {
         const wasSaved = this.editDrag.saved;
         this.editDrag = null;
         if (wasSaved) {
+          this.model.mergeCollinearWires();
           this.justDragged = true;
           setTimeout(() => { this.justDragged = false; }, 50);
           this.render();
@@ -349,6 +576,7 @@ export class CircuitEditor {
                   p1: this.dragStart,
                   p2: endPt,
                 });
+          if (this.activeTool === ELEMENT_TYPES.WIRE) this.model.mergeCollinearWires();
           if (added) this.selectedId = added.id;
           this.justDragged = true;
           setTimeout(() => { this.justDragged = false; }, 50);
@@ -490,12 +718,42 @@ export class CircuitEditor {
         this.pendingStart = null;
         this.render();
       }
-      if ((e.key === "Delete" || e.key === "Backspace") && this.selectedId && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "SELECT") {
+      if (e.code === "Space" && (this.externalDragTool || this.dropPreview)) {
+        e.preventDefault();
+        this.dropOrientation = this.dropOrientation === "horizontal" ? "vertical" : "horizontal";
+        if (this.externalDragTool && this.hoverPoint) {
+          this.dropPreview = this._computeDropPlacement(this.externalDragTool, this.hoverPoint);
+        }
+        this.render();
+        return;
+      }
+      if (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT") {
+        return;
+      }
+      if ((e.key === "Delete" || e.key === "Backspace") && this.selectedIds.size > 0) {
+        e.preventDefault();
         this.saveHistory();
-        this.model.removeById(this.selectedId);
-        this.selectedId = null;
+        for (const sid of Array.from(this.selectedIds)) {
+          this.model.removeById(sid);
+        }
+        this.selectedIds.clear();
+        this.model.mergeCollinearWires();
         this.render();
         this._notify();
+        return;
+      }
+      if (this.selectedIds.size > 0) {
+        const arrowMap = {
+          ArrowUp: [0, -1],
+          ArrowDown: [0, 1],
+          ArrowLeft: [-1, 0],
+          ArrowRight: [1, 0],
+        };
+        if (arrowMap[e.key]) {
+          e.preventDefault();
+          const [dx, dy] = arrowMap[e.key];
+          this.nudgeSelected(dx, dy);
+        }
       }
     });
 
@@ -508,7 +766,13 @@ export class CircuitEditor {
         if (this.activeTool === "delete") {
           this.saveHistory();
           this.model.removeById(compId);
-          if (this.selectedId === compId) this.selectedId = null;
+          this.selectedIds.delete(compId);
+          this.model.mergeCollinearWires();
+          this.render();
+          this._notify();
+        } else if (e.shiftKey) {
+          if (this.selectedIds.has(compId)) this.selectedIds.delete(compId);
+          else this.selectedIds.add(compId);
           this.render();
           this._notify();
         } else {
@@ -518,7 +782,7 @@ export class CircuitEditor {
       }
 
       if (this.activeTool === "select") {
-        this.selectedId = null;
+        this.selectedIds.clear();
         this.render();
         this._notify();
         return;
@@ -528,6 +792,24 @@ export class CircuitEditor {
 
       const pt = this._pxToGrid(e.clientX, e.clientY);
       if (!pt) return;
+
+      // Shift+Click: 1-click quick stamp for 2-terminal components
+      if (e.shiftKey && this.activeTool !== ELEMENT_TYPES.GROUND && !this.pendingStart) {
+        const placement = this._computeDropPlacement(this.activeTool, pt);
+        if (placement) {
+          this.saveHistory();
+          const added = this.model.addComponent({
+            type: this.activeTool,
+            p1: placement.p1,
+            p2: placement.p2,
+          });
+          if (this.activeTool === ELEMENT_TYPES.WIRE) this.model.mergeCollinearWires();
+          if (added) this.selectedId = added.id;
+          this.render();
+          this._notify();
+        }
+        return;
+      }
 
       if (this.activeTool === ELEMENT_TYPES.GROUND) {
         this.saveHistory();
@@ -627,7 +909,63 @@ export class CircuitEditor {
     ];
 
     for (const comp of ordered) {
-      this._drawComponent(comp, compLayer, comp.id === this.selectedId);
+      this._drawComponent(comp, compLayer, this.selectedIds.has(comp.id));
+    }
+
+    // 2.2 Alignment Snap Guides during Move / Handle Drag
+    if (this.editDrag) {
+      const guideLayer = this._el("g", { class: "guide-layer", "pointer-events": "none" }, this.svg);
+      const movingIds = this.editDrag.origMap ? new Set(this.editDrag.origMap.keys()) : new Set([this.editDrag.id]);
+      const activePts = [];
+      for (const sid of movingIds) {
+        const sc = this.model.getById(sid);
+        if (sc) {
+          activePts.push(sc.p1);
+          if (sc.p2) activePts.push(sc.p2);
+        }
+      }
+      const drawnX = new Set();
+      const drawnY = new Set();
+      for (const other of this.model.components) {
+        if (movingIds.has(other.id)) continue;
+        const oPts = other.p2 ? [other.p1, other.p2] : [other.p1];
+        for (const op of oPts) {
+          for (const ap of activePts) {
+            if (ap.x === op.x && !drawnX.has(ap.x)) {
+              drawnX.add(ap.x);
+              const px = PAD + ap.x * CELL;
+              this._el("line", {
+                x1: px, y1: PAD, x2: px, y2: this.height - PAD,
+                stroke: "rgba(251, 191, 36, 0.45)", "stroke-width": 1.2, "stroke-dasharray": "4 4",
+              }, guideLayer);
+            }
+            if (ap.y === op.y && !drawnY.has(ap.y)) {
+              drawnY.add(ap.y);
+              const py = PAD + ap.y * CELL;
+              this._el("line", {
+                x1: PAD, y1: py, x2: this.width - PAD, y2: py,
+                stroke: "rgba(251, 191, 36, 0.45)", "stroke-width": 1.2, "stroke-dasharray": "4 4",
+              }, guideLayer);
+            }
+          }
+        }
+      }
+    }
+
+    // 2.3 Marquee Selection Box
+    if (this.marquee) {
+      const mx = Math.min(this.marquee.x1, this.marquee.x2);
+      const my = Math.min(this.marquee.y1, this.marquee.y2);
+      const mw = Math.abs(this.marquee.x2 - this.marquee.x1);
+      const mh = Math.abs(this.marquee.y2 - this.marquee.y1);
+      this._el("rect", {
+        x: mx, y: my, width: mw, height: mh,
+        fill: "rgba(56, 189, 248, 0.12)",
+        stroke: "#38bdf8",
+        "stroke-width": 1.5,
+        "stroke-dasharray": "5 3",
+        "pointer-events": "none",
+      }, this.svg);
     }
 
     // 2.5 Node ID badges (Phase 2) + Animated Node Highlight
@@ -1025,7 +1363,7 @@ export class CircuitEditor {
       const ctrlLabel = comp.ctrlId ? `${meta.ctrlType}(${comp.ctrlId})` : "?";
       label.textContent = `${comp.id}: ${comp.value}·${ctrlLabel}`;
     } else {
-      label.textContent = `${comp.id}: ${comp.value}${meta.unit}`;
+      label.textContent = `${comp.id}: ${formatEngineeringValue(comp.value, meta.unit)}`;
     }
 
     if (this.showLabels && this.branchOverlays && this.branchOverlays.has(comp.id)) {

@@ -1109,3 +1109,52 @@ details.matrix-details pre {
 .context-menu button.danger {
   color: var(--danger);
 }
+
+/* Focus Mode & Quick Value Chips & Toast */
+@media (min-width: 1001px) {
+  .workspace.focus-mode {
+    grid-template-columns: 200px 1fr;
+  }
+  .workspace.focus-mode .inspector-panel {
+    display: none;
+  }
+}
+
+.quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.quick-chip {
+  font-family: monospace;
+  font-size: 0.74rem;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.quick-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.toast-box {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 800;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  padding: 9px 16px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  animation: stepFadeIn 0.2s ease-out;
+}

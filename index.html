@@ -26,6 +26,7 @@
         <option value="rlc">Preset: 2nd-Order Series RLC</option>
       </select>
       <button class="btn" id="btn-undo" disabled title="Ctrl+Z">↩ Undo</button>
+      <button class="btn" id="btn-redo" disabled title="Ctrl+Y">↪ Redo</button>
       <button class="btn danger" id="btn-clear">✕ Clear</button>
       <button class="btn" id="btn-share" title="Copy shareable circuit link">🔗 Share</button>
       <button class="btn" id="btn-export" title="Download circuit diagram as PNG">📷 Export</button>
@@ -82,8 +83,13 @@
     <section class="canvas-panel">
       <div class="canvas-status">
         <span id="status-text">Loading...</span>
-        <div style="display:flex; align-items:center; gap:10px;">
-          <button class="btn-mini active" id="btn-toggle-labels" title="Show/hide node and result labels">🏷 Labels: ON</button>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <button class="btn-mini" id="btn-zoom-out" title="Zoom out">−</button>
+          <span id="zoom-label" style="font-size:0.74rem; min-width:36px; text-align:center;">100%</span>
+          <button class="btn-mini" id="btn-zoom-in" title="Zoom in">+</button>
+          <button class="btn-mini" id="btn-zoom-reset" title="Reset view">Fit</button>
+          <button class="btn-mini active" id="btn-toggle-labels" title="Show/hide node and result labels">🏷 Labels</button>
+          <button class="btn-mini" id="btn-focus-mode" title="Hide/show right inspector panel">⤢ Focus</button>
           <span id="count-text">Components: 0</span>
         </div>
       </div>
@@ -92,9 +98,10 @@
       </div>
     </section>
 
-    <!-- Floating Quick-Edit Mini-Toolbar & Context Menu -->
+    <!-- Floating Quick-Edit Mini-Toolbar, Context Menu & Toast -->
     <div id="floating-toolbar" class="floating-toolbar" style="display: none;"></div>
     <div id="comp-context-menu" class="context-menu" style="display: none;"></div>
+    <div id="toast-box" class="toast-box" style="display: none;"></div>
 
     <!-- Right Inspector & Netlist -->
     <aside class="panel inspector-panel">

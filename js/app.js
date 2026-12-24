@@ -1,4 +1,12 @@
-import { CircuitModel, ELEMENT_TYPES, ELEMENT_META, DEPENDENT_TYPES, DYNAMIC_TYPES } from "./models.js";
+import {
+  CircuitModel,
+  ELEMENT_TYPES,
+  ELEMENT_META,
+  DEPENDENT_TYPES,
+  DYNAMIC_TYPES,
+  QUICK_VALUE_PRESETS,
+  formatEngineeringValue,
+} from "./models.js";
 import { CircuitEditor } from "./editor.js";
 import { extractNetlist } from "./netlist.js";
 import { solveKCL } from "./kcl_solver.js";
@@ -37,6 +45,18 @@ const transientDurationInput = document.getElementById("transient-duration");
 const btnPlayTransient = document.getElementById("btn-play-transient");
 const floatingToolbar = document.getElementById("floating-toolbar");
 const contextMenuEl = document.getElementById("comp-context-menu");
+const toastBox = document.getElementById("toast-box");
+let toastTimer = null;
+
+function showToast(msg) {
+  if (!toastBox) return;
+  toastBox.textContent = msg;
+  toastBox.style.display = "block";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastBox.style.display = "none";
+  }, 1900);
+}
 
 let lastNetlist = null;
 let lastKclRes = null;
@@ -223,7 +243,23 @@ presetSelect.addEventListener("change", () => {
 });
 
 document.getElementById("btn-undo").addEventListener("click", () => {
-  editor.undo();
+  if (editor.undo()) showToast("↩ Undid last action");
+});
+
+document.getElementById("btn-redo").addEventListener("click", () => {
+  if (editor.redo()) showToast("↪ Redid action");
+});
+
+document.getElementById("btn-zoom-in").addEventListener("click", () => editor.setZoom(editor.zoom * 1.18));
+document.getElementById("btn-zoom-out").addEventListener("click", () => editor.setZoom(editor.zoom / 1.18));
+document.getElementById("btn-zoom-reset").addEventListener("click", () => editor.resetView());
+
+const workspaceEl = document.querySelector(".workspace");
+const btnFocusMode = document.getElementById("btn-focus-mode");
+btnFocusMode.addEventListener("click", () => {
+  const isFocus = workspaceEl.classList.toggle("focus-mode");
+  btnFocusMode.classList.toggle("active", isFocus);
+  btnFocusMode.textContent = isFocus ? "⤡ Exit Focus" : "⤢ Focus";
 });
 
 document.getElementById("btn-clear").addEventListener("click", () => {
@@ -234,6 +270,7 @@ document.getElementById("btn-clear").addEventListener("click", () => {
   editor.pendingStart = null;
   editor.render();
   updateUI();
+  showToast("Canvas cleared");
 });
 
 // Keyboard shortcuts for fast editing
@@ -241,9 +278,14 @@ window.addEventListener("keydown", (e) => {
   if (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT") {
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
     e.preventDefault();
-    editor.undo();
+    if (editor.undo()) showToast("↩ Undid last action");
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) {
+    e.preventDefault();
+    if (editor.redo()) showToast("↪ Redid action");
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
@@ -251,7 +293,10 @@ window.addEventListener("keydown", (e) => {
       e.preventDefault();
       editor.saveHistory();
       const dup = model.duplicateComponent(editor.selectedId);
-      if (dup) editor.selectedId = dup.id;
+      if (dup) {
+        editor.selectedId = dup.id;
+        showToast(`Duplicated as ${dup.id}`);
+      }
       editor.render();
       updateUI();
     }
@@ -343,10 +388,29 @@ function updateUI() {
   countText.textContent = `Components: ${model.components.length}`;
 
   document.getElementById("btn-undo").disabled = editor.history.length === 0;
+  document.getElementById("btn-redo").disabled = editor.redoHistory.length === 0;
+  document.getElementById("zoom-label").textContent = `${Math.round(editor.zoom * 100)}%`;
 
-  const selected = editor.selectedId ? model.getById(editor.selectedId) : null;
-  if (!selected) {
-    propBox.innerHTML = `<span style="color: var(--muted);">Click an element in <strong>Select</strong> mode (or double-click it) to edit values.</span>`;
+  const selCount = editor.selectedIds.size;
+  const selected = selCount === 1 ? model.getById(editor.selectedId) : null;
+  if (selCount > 1) {
+    propBox.innerHTML = `
+      <div><strong>${selCount} elements selected</strong></div>
+      <span style="color: var(--muted); font-size:0.82rem;">Drag any selected item or use Arrow keys (↑↓←→) to move the group.</span>
+      <button class="btn danger" id="btn-del-group" style="justify-content:center;">🗑 Delete All (${selCount})</button>
+    `;
+    document.getElementById("btn-del-group").addEventListener("click", () => {
+      editor.saveHistory();
+      for (const sid of Array.from(editor.selectedIds)) {
+        model.removeById(sid);
+      }
+      editor.selectedIds.clear();
+      model.mergeCollinearWires();
+      editor.render();
+      updateUI();
+    });
+  } else if (!selected) {
+    propBox.innerHTML = `<span style="color: var(--muted);">Click an element in <strong>Select</strong> mode, drag a box to multi-select, or double-click to edit.</span>`;
   } else {
     const meta = ELEMENT_META[selected.type];
     const hasValue = selected.type !== ELEMENT_TYPES.WIRE && selected.type !== ELEMENT_TYPES.GROUND;
@@ -356,6 +420,7 @@ function updateUI() {
       selected.type === ELEMENT_TYPES.VOLTAGE_SOURCE ||
       selected.type === ELEMENT_TYPES.CURRENT_SOURCE ||
       isDep;
+    const quickChips = QUICK_VALUE_PRESETS[selected.type] || null;
 
     const ctrlCandidates = model.components.filter(
       (c) =>
@@ -376,7 +441,12 @@ function updateUI() {
       ${hasValue ? `
         <div class="prop-row">
           <label for="prop-val"><strong>${isDep ? "Gain" : "Value"} (${meta.unit}):</strong></label>
-          <input id="prop-val" type="number" step="any" value="${selected.value}" />
+          <input id="prop-val" type="text" inputmode="decimal" value="${isDep ? selected.value : formatEngineeringValue(selected.value, "")}" title="Supports k, m, u, M (e.g. 10k, 100u)" />
+        </div>
+      ` : ""}
+      ${hasValue && quickChips ? `
+        <div class="quick-chips">
+          ${quickChips.map((q) => `<button type="button" class="quick-chip" data-qval="${q}">${q}${meta.unit}</button>`).join("")}
         </div>
       ` : ""}
       ${isDyn ? `
@@ -403,9 +473,18 @@ function updateUI() {
       const valInput = document.getElementById("prop-val");
       valInput.addEventListener("change", () => {
         editor.saveHistory();
-        model.updateValue(selected.id, valInput.value);
-        editor.render();
-        updateUI();
+        if (model.updateValue(selected.id, valInput.value)) {
+          editor.render();
+          updateUI();
+        }
+      });
+      propBox.querySelectorAll(".quick-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          editor.saveHistory();
+          model.updateValue(selected.id, chip.dataset.qval);
+          editor.render();
+          updateUI();
+        });
       });
     }
 
@@ -583,7 +662,7 @@ function renderFloatingToolbar(selected) {
 
   floatingToolbar.innerHTML = `
     <span class="ft-id">${selected.id}</span>
-    ${hasValue ? `<input id="ft-val" type="number" step="any" value="${selected.value}" title="${meta.unit}" />` : ""}
+    ${hasValue ? `<input id="ft-val" type="text" inputmode="decimal" value="${isDep ? selected.value : formatEngineeringValue(selected.value, "")}" title="${meta.unit} (e.g. 10k, 100u)" />` : ""}
     ${selected.p2 ? `<button class="ft-btn" id="ft-rot" title="Rotate 90°">↻</button>` : ""}
     ${canFlip ? `<button class="ft-btn" id="ft-flip" title="Flip Polarity">⇄</button>` : ""}
     <button class="ft-btn" id="ft-dup" title="Duplicate (Ctrl+D)">⧉</button>

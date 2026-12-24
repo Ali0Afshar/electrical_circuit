@@ -1,7 +1,65 @@
 /**
- * Phase 0: Data Model for Order-0 (DC Resistive) Circuit Simulator
+ * Phase 0: Data Model for DC & Dynamic Circuit Simulator
  * Each component connects two grid points p1 and p2 (except ground which uses p1).
  */
+
+const SI_MULTIPLIERS = {
+  p: 1e-12,
+  n: 1e-9,
+  u: 1e-6,
+  "μ": 1e-6,
+  m: 1e-3,
+  k: 1e3,
+  K: 1e3,
+  M: 1e6,
+  G: 1e9,
+};
+
+export function parseEngineeringValue(input) {
+  if (typeof input === "number") return Number.isFinite(input) ? input : NaN;
+  const str = String(input).trim().replace(/\s+/g, "");
+  if (!str) return NaN;
+  const match = str.match(/^([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)([pnuμmkKMG])?$/);
+  if (!match) {
+    const num = Number(str);
+    return Number.isFinite(num) ? num : NaN;
+  }
+  const base = Number(match[1]);
+  const mult = match[2] ? SI_MULTIPLIERS[match[2]] : 1;
+  return base * mult;
+}
+
+export function formatEngineeringValue(val, unit = "") {
+  if (typeof val !== "number" || !Number.isFinite(val)) return `${val}${unit}`;
+  const abs = Math.abs(val);
+  if (abs === 0) return `0${unit}`;
+  const prefixes = [
+    { limit: 1e9, sym: "G" },
+    { limit: 1e6, sym: "M" },
+    { limit: 1e3, sym: "k" },
+    { limit: 1, sym: "" },
+    { limit: 1e-3, sym: "m" },
+    { limit: 1e-6, sym: "μ" },
+    { limit: 1e-9, sym: "n" },
+    { limit: 1e-12, sym: "p" },
+  ];
+  for (const p of prefixes) {
+    if (abs >= p.limit * 0.9999) {
+      const scaled = val / p.limit;
+      const rounded = Math.round(scaled * 1000) / 1000;
+      return `${rounded}${p.sym}${unit}`;
+    }
+  }
+  return `${val}${unit}`;
+}
+
+export const QUICK_VALUE_PRESETS = {
+  resistor: ["2", "4", "10", "100", "1k"],
+  capacitor: ["10u", "100u", "1m", "0.1", "0.25"],
+  inductor: ["10m", "100m", "0.5", "1", "2"],
+  voltage_source: ["5", "9", "12", "24"],
+  current_source: ["1", "2", "3", "5"],
+};
 
 export const ELEMENT_TYPES = {
   RESISTOR: "resistor",
@@ -236,6 +294,59 @@ export class CircuitModel {
     }
   }
 
+  /**
+   * Merges collinear adjacent wires that share an endpoint with no other components attached.
+   */
+  mergeCollinearWires() {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const pointCounts = new Map();
+      const bump = (pt) => {
+        const k = `${pt.x},${pt.y}`;
+        pointCounts.set(k, (pointCounts.get(k) || 0) + 1);
+      };
+      for (const c of this.components) {
+        bump(c.p1);
+        if (c.p2) bump(c.p2);
+      }
+
+      const wires = this.components.filter((c) => c.type === ELEMENT_TYPES.WIRE);
+      for (let i = 0; i < wires.length && !changed; i++) {
+        for (let j = i + 1; j < wires.length && !changed; j++) {
+          const w1 = wires[i];
+          const w2 = wires[j];
+          const isH1 = w1.p1.y === w1.p2.y;
+          const isH2 = w2.p1.y === w2.p2.y;
+          const isV1 = w1.p1.x === w1.p2.x;
+          const isV2 = w2.p1.x === w2.p2.x;
+          if (!((isH1 && isH2 && w1.p1.y === w2.p1.y) || (isV1 && isV2 && w1.p1.x === w2.p1.x))) {
+            continue;
+          }
+          const pts1 = [`${w1.p1.x},${w1.p1.y}`, `${w1.p2.x},${w1.p2.y}`];
+          const pts2 = [`${w2.p1.x},${w2.p1.y}`, `${w2.p2.x},${w2.p2.y}`];
+          const shared = pts1.find((k) => pts2.includes(k));
+          if (!shared || pointCounts.get(shared) !== 2) continue;
+
+          const allPts = [w1.p1, w1.p2, w2.p1, w2.p2];
+          if (isH1) {
+            const minX = Math.min(...allPts.map((p) => p.x));
+            const maxX = Math.max(...allPts.map((p) => p.x));
+            w1.p1 = { x: minX, y: w1.p1.y };
+            w1.p2 = { x: maxX, y: w1.p1.y };
+          } else {
+            const minY = Math.min(...allPts.map((p) => p.y));
+            const maxY = Math.max(...allPts.map((p) => p.y));
+            w1.p1 = { x: w1.p1.x, y: minY };
+            w1.p2 = { x: w1.p1.x, y: maxY };
+          }
+          this.removeById(w2.id);
+          changed = true;
+        }
+      }
+    }
+  }
+
   duplicateComponent(id) {
     const comp = this.getById(id);
     if (!comp) return null;
@@ -286,7 +397,7 @@ export class CircuitModel {
   updateValue(id, newValue) {
     const comp = this.getById(id);
     if (!comp) return false;
-    const num = Number(newValue);
+    const num = parseEngineeringValue(newValue);
     if (Number.isNaN(num)) return false;
     comp.value = num;
     return true;
