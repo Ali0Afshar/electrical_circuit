@@ -164,11 +164,19 @@ function extractPlanarMeshes(model, netlist) {
         .map((he) => ({ branch: he.branch, dir: he.dir }));
 
       if (directedBranches.length > 0) {
+        const cycleSegments = cycle.map((he) => ({
+          p1: parseKey(he.from),
+          p2: parseKey(he.to),
+          fromKey: he.from,
+          toKey: he.to,
+          branchId: he.branch ? he.branch.id : null,
+        }));
         meshes.push({
           id: `M${meshCounter++}`,
           index: meshes.length,
           centroid: { x: cx / cycle.length, y: cy / cycle.length },
           directedBranches,
+          cycleSegments,
         });
       }
     }
@@ -273,7 +281,8 @@ export function solveKVL(model, netlist) {
       equations.push(eqText);
       csSteps.push({
         title: `Mesh Current Fixed by ${cs.id}`,
-        description: `Current source ${cs.id} is on the outer boundary of ${meshes[meshIdx].id}, directly fixing its mesh current.`,
+        description: `Current source ${cs.id} sits on the outer edge of ${meshes[meshIdx].id}, so its mesh current is known immediately.`,
+        tip: "We skip writing KVL for this mesh because the voltage across an ideal current source is unknown.",
         formula: eqText,
         highlightNodes: [],
         highlightBranches: [cs.id],
@@ -301,7 +310,8 @@ export function solveKVL(model, netlist) {
       equations.push(eqText);
       csSteps.push({
         title: `Supermesh Constraint for ${cs.id}`,
-        description: `Current source ${cs.id} is shared between ${meshes[o1.meshIdx].id} and ${meshes[o2.meshIdx].id}. We merge them into a Supermesh and write the current relation.`,
+        description: `Current source ${cs.id} lies between ${meshes[o1.meshIdx].id} and ${meshes[o2.meshIdx].id}. We merge both loops into a Supermesh.`,
+        tip: "Rule: Write KCL at the shared branch (I_1 − I_2 = I_s), then write one KVL equation around the combined outer Supermesh.",
         formula: eqText,
         highlightNodes: [],
         highlightBranches: [cs.id],
@@ -381,14 +391,33 @@ export function solveKVL(model, netlist) {
     const eqFull = `${label}: ${eqTerms.join(" + ").replace(/\+ -/g, "- ")} = 0`;
     equations.push(eqFull);
 
+    // Collect full closed perimeter segments (including wires!) for this mesh/supermesh
+    const directedSet = new Set();
+    for (const mIdx of meshIndices) {
+      for (const seg of meshes[mIdx].cycleSegments) {
+        directedSet.add(`${seg.fromKey}|${seg.toKey}`);
+      }
+    }
+    const loopSegments = [];
+    for (const mIdx of meshIndices) {
+      for (const seg of meshes[mIdx].cycleSegments) {
+        // Keep only outer perimeter edges (skip internal shared edges of a supermesh)
+        if (!directedSet.has(`${seg.toKey}|${seg.fromKey}`)) {
+          loopSegments.push({ p1: seg.p1, p2: seg.p2 });
+        }
+      }
+    }
+
     loopSteps.push({
       title: meshIndices.length === 1
         ? `KVL around Mesh ${meshes[meshIndices[0]].id}`
         : `KVL around Supermesh (${meshIndices.map((i) => meshes[i].id).join(" + ")})`,
-      description: "Sum all voltage drops clockwise around the loop. Shared resistors carry the net mesh current.",
+      description: "Walk clockwise around the loop and sum all voltage drops to zero (Kirchhoff's Voltage Law).",
+      tip: "Rule: Resistor drop = R·(I_this − I_neighbor). Voltage source = +V when going (+ to −), or −V when going (− to +).",
       formula: eqFull,
       highlightNodes: [],
       highlightBranches: loopBranchIds,
+      highlightLoopSegments: loopSegments,
     });
   }
 
@@ -417,10 +446,39 @@ export function solveKVL(model, netlist) {
     };
   });
 
+  // Compute exact current & direction for every segment (wires + components) for proportional flow animation
+  const segCurrentMap = new Map();
+  meshes.forEach((m, mIdx) => {
+    const im = meshCurrentsArr[mIdx];
+    for (const seg of m.cycleSegments) {
+      const canon = seg.fromKey < seg.toKey ? `${seg.fromKey}|${seg.toKey}` : `${seg.toKey}|${seg.fromKey}`;
+      const sign = seg.fromKey < seg.toKey ? 1 : -1;
+      if (!segCurrentMap.has(canon)) {
+        segCurrentMap.set(canon, {
+          p1: seg.fromKey < seg.toKey ? seg.p1 : seg.p2,
+          p2: seg.fromKey < seg.toKey ? seg.p2 : seg.p1,
+          current: 0,
+        });
+      }
+      segCurrentMap.get(canon).current += sign * im;
+    }
+  });
+
+  const flowSegments = [];
+  for (const entry of segCurrentMap.values()) {
+    if (Math.abs(entry.current) < 1e-4) continue;
+    flowSegments.push(
+      entry.current >= 0
+        ? { p1: entry.p1, p2: entry.p2, current: entry.current }
+        : { p1: entry.p2, p2: entry.p1, current: -entry.current }
+    );
+  }
+
   const steps = [
     {
       title: `Step 1: Identify ${K} Independent Mesh${K > 1 ? "es" : ""}`,
-      description: `Assign clockwise mesh currents (${meshes.map((m) => `I_${m.id}`).join(", ")}) to each inner loop of the planar circuit.`,
+      description: `A mesh is an inner loop with no smaller loops inside. Assign a clockwise current (${meshes.map((m) => `I_${m.id}`).join(", ")}) to each mesh.`,
+      tip: "By using mesh currents, KCL is automatically satisfied at every node—we only need KVL equations!",
       formula: `Meshes detected: ${meshes.map((m) => m.id).join(", ")}`,
       highlightNodes: [],
       highlightBranches: [],
@@ -430,11 +488,13 @@ export function solveKVL(model, netlist) {
     ...loopSteps,
     {
       title: "Final Step: Solve Mesh Matrix R·I = V",
-      description: "Solve the system of KVL equations to find all clockwise mesh currents.",
+      description: "Solve the system to get all mesh currents. Any shared branch current is the algebraic sum of its adjacent mesh currents.",
+      tip: "A negative mesh current simply means the actual current flows counter-clockwise.",
       formula: meshResults.map((m) => `I_${m.id} = ${m.current.toFixed(3)} A`).join("   |   "),
       highlightNodes: [],
       highlightBranches: [],
       showMeshOverlays: true,
+      showFlow: true,
     },
   ];
 
@@ -442,6 +502,7 @@ export function solveKVL(model, netlist) {
     method: "KVL (Mesh)",
     meshes: meshResults,
     branchResults,
+    flowSegments,
     equations,
     steps,
     matrix: {

@@ -222,6 +222,7 @@ svg#circuit-svg {
   max-width: 780px;
   height: auto;
   user-select: none;
+  touch-action: none;
 }
 
 /* Inspector & Netlist */
@@ -358,7 +359,7 @@ svg#circuit-svg {
 
 .results-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
   gap: 14px;
 }
 
@@ -641,6 +642,21 @@ details.matrix-details pre {
   animation: flowDash 0.7s linear infinite;
 }
 
+@keyframes flowDots {
+  from {
+    stroke-dashoffset: 20;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.anim-flow-dots {
+  stroke-dasharray: 1 19;
+  animation: flowDots 0.7s linear infinite;
+  filter: drop-shadow(0 0 3px rgba(52, 211, 153, 0.85));
+}
+
 @keyframes pulseNode {
   0%, 100% {
     transform: scale(1);
@@ -666,5 +682,307 @@ details.matrix-details pre {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+.step-tip {
+  background: rgba(251, 191, 36, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  font-size: 0.84rem;
+  color: #fde68a;
+  line-height: 1.5;
+}
+
+/* Guided Tour Overlay */
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: auto;
+}
+
+.tour-spotlight {
+  position: fixed;
+  border-radius: 10px;
+  border: 2px solid var(--primary);
+  box-shadow: 0 0 0 9999px rgba(2, 6, 23, 0.72), 0 0 24px rgba(56, 189, 248, 0.45);
+  transition: all 0.25s ease;
+  pointer-events: none;
+}
+
+.tour-tooltip {
+  position: fixed;
+  width: 310px;
+  max-width: calc(100vw - 24px);
+  background: var(--surface);
+  border: 1px solid var(--primary);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  z-index: 10000;
+  animation: stepFadeIn 0.2s ease-out;
+}
+
+.tour-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.tour-counter {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.tour-skip {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.tour-skip:hover {
+  color: var(--text);
+}
+
+.tour-tooltip h4 {
+  font-size: 0.98rem;
+  margin-bottom: 6px;
+  color: var(--text);
+}
+
+.tour-tooltip p {
+  font-size: 0.85rem;
+  color: #cbd5e1;
+  line-height: 1.55;
+  margin-bottom: 14px;
+}
+
+.tour-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* GitHub Star Button (Topbar) */
+.btn-github {
+  border-color: rgba(251, 191, 36, 0.35);
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.1), rgba(38, 51, 72, 0.9));
+}
+
+.btn-github:hover {
+  border-color: var(--warn);
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.22);
+  transform: translateY(-1px);
+}
+
+.gh-icon {
+  flex-shrink: 0;
+  opacity: 0.92;
+}
+
+.star-glyph {
+  color: var(--warn);
+  display: inline-block;
+  transition: transform 0.2s ease;
+}
+
+.btn-github:hover .star-glyph,
+.btn-star-cta:hover .star-glyph {
+  transform: scale(1.25) rotate(14deg);
+}
+
+.gh-star-count {
+  font-family: monospace;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.16);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+/* Post-Solve Open-Source Banner */
+.oss-banner {
+  margin-top: 8px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.08), rgba(56, 189, 248, 0.06));
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.oss-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.86rem;
+}
+
+.oss-banner-text strong {
+  color: #fde68a;
+  font-size: 0.9rem;
+}
+
+.oss-banner-text span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.btn-star-cta {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.5);
+  color: #fef3c7;
+  font-weight: 600;
+  padding: 8px 14px;
+}
+
+.btn-star-cta:hover {
+  background: rgba(251, 191, 36, 0.24);
+  border-color: var(--warn);
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.25);
+}
+
+/* Mobile & Tablet Responsive Layout */
+@media (max-width: 900px) {
+  .topbar {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .brand {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .brand .phase-tag {
+    display: none;
+  }
+
+  .brand h1 {
+    font-size: 1rem;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .preset-select {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .solve-cta {
+    grid-column: 1 / -1;
+    justify-content: center;
+    min-height: 42px;
+  }
+
+  .topbar-actions .btn {
+    justify-content: center;
+    min-height: 38px;
+  }
+
+  .workspace {
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .toolbar-panel {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .toolbar-panel .panel-title {
+    font-size: 0.82rem;
+    padding-bottom: 4px;
+  }
+
+  .tool-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tool-btn {
+    padding: 7px 10px;
+    font-size: 0.8rem;
+    flex: 1 1 auto;
+    min-width: fit-content;
+    justify-content: center;
+  }
+
+  .tool-btn kbd,
+  .toolbar-panel .hint-box {
+    display: none;
+  }
+
+  .svg-wrap {
+    padding: 4px;
+  }
+
+  .canvas-status {
+    padding: 6px 10px;
+    font-size: 0.76rem;
+  }
+
+  .results-section {
+    padding: 0 10px 20px;
+  }
+
+  .tab-bar {
+    width: 100%;
+  }
+
+  .tab-btn {
+    flex: 1 1 auto;
+    text-align: center;
+    font-size: 0.8rem;
+    padding: 7px 10px;
+  }
+
+  .player-controls {
+    padding: 8px 10px;
+  }
+
+  .player-btns {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .step-card {
+    padding: 14px;
+  }
+
+  .formula-box {
+    font-size: 0.82rem;
+    padding: 10px;
+  }
+
+  .oss-banner {
+    padding: 12px;
+  }
+
+  .oss-banner-actions,
+  .btn-star-cta {
+    width: 100%;
+    justify-content: center;
   }
 }
