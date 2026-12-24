@@ -19,9 +19,11 @@
     </div>
     <div class="topbar-actions">
       <select id="preset-select" class="preset-select" title="Load a sample circuit">
-        <option value="2m">Preset: 2-Mesh Basic</option>
-        <option value="3m">Preset: 3-Mesh (Supermesh)</option>
-        <option value="dep">Preset: Dependent Source (CCVS)</option>
+        <option value="2m">Preset: 2-Mesh Basic (Order 0)</option>
+        <option value="3m">Preset: 3-Mesh Supermesh (Order 0)</option>
+        <option value="dep">Preset: Dependent Source (Order 0)</option>
+        <option value="rc">Preset: 1st-Order RC Circuit</option>
+        <option value="rlc">Preset: 2nd-Order Series RLC</option>
       </select>
       <button class="btn" id="btn-undo" disabled title="Ctrl+Z">↩ Undo</button>
       <button class="btn danger" id="btn-clear">✕ Clear</button>
@@ -48,6 +50,8 @@
       <div class="tool-list">
         <button class="tool-btn" data-tool="select"><span>🖱️ Select / Move</span><kbd>S</kbd></button>
         <button class="tool-btn active" data-tool="resistor" draggable="true"><span>⚡ Resistor (R)</span><kbd>R</kbd></button>
+        <button class="tool-btn" data-tool="capacitor" draggable="true"><span>⏸ Capacitor (C)</span><kbd>C</kbd></button>
+        <button class="tool-btn" data-tool="inductor" draggable="true"><span>➰ Inductor (L)</span><kbd>L</kbd></button>
         <button class="tool-btn" data-tool="voltage_source" draggable="true"><span>🔋 Voltage (V)</span><kbd>V</kbd></button>
         <button class="tool-btn" data-tool="current_source" draggable="true"><span>➡️ Current (I)</span><kbd>I</kbd></button>
         <button class="tool-btn" data-tool="wire" draggable="true"><span>➖ Wire</span><kbd>W</kbd></button>
@@ -101,7 +105,8 @@
 
   <!-- Educational Step-by-Step Results -->
   <section class="results-section" id="results-section" style="display: none;">
-    <div class="panel results-shell">
+    <!-- Order-0 DC Results -->
+    <div class="panel results-shell" id="dc-results-shell">
       <div class="results-header">
         <div class="tab-bar">
           <button class="tab-btn active" data-tab="kcl">KCL Step-by-Step (Nodal)</button>
@@ -154,6 +159,46 @@
             <span class="gh-star-count" hidden></span>
           </a>
         </div>
+      </div>
+    </div>
+
+    <!-- Higher-Order Transient Results -->
+    <div class="panel results-shell" id="transient-results-shell" style="display: none;">
+      <div class="results-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <strong style="color:var(--primary); font-size:1rem;" id="transient-title">Higher-Order Transient Analysis</strong>
+          <span class="phase-tag" id="transient-order-badge">1st-Order</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <label style="font-size:0.82rem; color:var(--muted);">Duration (s):
+            <input id="transient-duration" type="number" min="0.5" max="60" step="0.5" value="6" style="width:65px; padding:4px 6px; border-radius:6px; border:1px solid var(--border); background:var(--bg); color:var(--text); text-align:center;" />
+          </label>
+          <button class="btn primary" id="btn-play-transient">▶ Animate t = 0 → T</button>
+        </div>
+      </div>
+
+      <div class="player-controls" style="margin-top: 8px;">
+        <span style="font-family:monospace; font-size:0.88rem; min-width:110px;">t = <strong id="transient-time-label">0.00 s</strong></span>
+        <input type="range" id="transient-slider" min="0" max="120" value="0" style="flex:1; accent-color: var(--primary); cursor: pointer;" />
+      </div>
+
+      <div class="results-grid" style="margin-top: 10px;">
+        <div class="panel" style="background: var(--bg);">
+          <div class="panel-title">Transient Waveforms — v(t) &amp; i(t)</div>
+          <div class="waveform-wrap">
+            <svg id="waveform-svg" viewBox="0 0 600 260" style="width:100%; height:auto;"></svg>
+          </div>
+          <div id="waveform-legend" class="val-grid" style="margin-top: 6px;"></div>
+        </div>
+        <div class="panel" style="background: var(--bg);">
+          <div class="panel-title">Step-by-Step Transient Guide</div>
+          <div id="transient-walkthrough"></div>
+        </div>
+      </div>
+
+      <div class="panel" style="background: var(--bg); margin-top: 10px;">
+        <div class="panel-title">Branch Values at t = <span id="transient-table-time">0.00 s</span></div>
+        <div id="transient-table"></div>
       </div>
     </div>
   </section>

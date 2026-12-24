@@ -5,6 +5,8 @@
 
 export const ELEMENT_TYPES = {
   RESISTOR: "resistor",
+  CAPACITOR: "capacitor",
+  INDUCTOR: "inductor",
   VOLTAGE_SOURCE: "voltage_source",
   CURRENT_SOURCE: "current_source",
   VCVS: "vcvs",
@@ -14,6 +16,11 @@ export const ELEMENT_TYPES = {
   WIRE: "wire",
   GROUND: "ground",
 };
+
+export const DYNAMIC_TYPES = new Set([
+  ELEMENT_TYPES.CAPACITOR,
+  ELEMENT_TYPES.INDUCTOR,
+]);
 
 export const DEPENDENT_TYPES = new Set([
   ELEMENT_TYPES.VCVS,
@@ -29,6 +36,22 @@ export const ELEMENT_META = {
     unit: "Ω",
     defaultValue: 10,
     twoTerminal: true,
+  },
+  [ELEMENT_TYPES.CAPACITOR]: {
+    label: "Capacitor",
+    prefix: "C",
+    unit: "F",
+    defaultValue: 0.1,
+    twoTerminal: true,
+    initUnit: "V",
+  },
+  [ELEMENT_TYPES.INDUCTOR]: {
+    label: "Inductor",
+    prefix: "L",
+    unit: "H",
+    defaultValue: 1,
+    twoTerminal: true,
+    initUnit: "A",
   },
   [ELEMENT_TYPES.VOLTAGE_SOURCE]: {
     label: "Voltage Source",
@@ -99,6 +122,8 @@ export class CircuitModel {
     this.components = [];
     this.counters = {
       R: 0,
+      C: 0,
+      L: 0,
       V: 0,
       I: 0,
       E: 0,
@@ -116,7 +141,7 @@ export class CircuitModel {
     return `${prefix}${this.counters[prefix]}`;
   }
 
-  addComponent({ type, p1, p2 = null, value = null, ctrlId = null }) {
+  addComponent({ type, p1, p2 = null, value = null, ctrlId = null, initValue = 0 }) {
     const meta = ELEMENT_META[type];
     if (!meta) throw new Error(`Unknown element type: ${type}`);
 
@@ -148,6 +173,7 @@ export class CircuitModel {
       id: this.generateId(type),
       type,
       value: value !== null ? Number(value) : meta.defaultValue,
+      initValue: DYNAMIC_TYPES.has(type) ? Number(initValue || 0) : 0,
       ctrlId: DEPENDENT_TYPES.has(type) ? resolvedCtrlId : null,
       p1: { x: p1.x, y: p1.y },
       p2: meta.twoTerminal ? { x: p2.x, y: p2.y } : null,
@@ -155,6 +181,15 @@ export class CircuitModel {
 
     this.components.push(component);
     return component;
+  }
+
+  updateInitValue(id, initVal) {
+    const comp = this.getById(id);
+    if (!comp || !DYNAMIC_TYPES.has(comp.type)) return false;
+    const num = Number(initVal);
+    if (Number.isNaN(num)) return false;
+    comp.initValue = num;
+    return true;
   }
 
   updateCtrlId(id, ctrlId) {
@@ -226,7 +261,7 @@ export class CircuitModel {
 
   clear() {
     this.components = [];
-    this.counters = { R: 0, V: 0, I: 0, E: 0, G: 0, H: 0, F: 0, W: 0, GND: 0 };
+    this.counters = { R: 0, C: 0, L: 0, V: 0, I: 0, E: 0, G: 0, H: 0, F: 0, W: 0, GND: 0 };
   }
 
   /**
@@ -280,6 +315,31 @@ export class CircuitModel {
     this.addComponent({ type: ELEMENT_TYPES.CCVS, p1: { x: 8, y: 2 }, p2: { x: 8, y: 5 }, value: 2, ctrlId: r1.id });
     this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 2, y: 5 }, p2: { x: 5, y: 5 } });
     this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 5, y: 5 }, p2: { x: 8, y: 5 } });
+    this.addComponent({ type: ELEMENT_TYPES.GROUND, p1: { x: 5, y: 5 } });
+  }
+
+  /**
+   * Load a 1st-Order RC circuit (tau = 1s).
+   */
+  loadFirstOrderRCPreset() {
+    this.clear();
+    this.addComponent({ type: ELEMENT_TYPES.VOLTAGE_SOURCE, p1: { x: 3, y: 2 }, p2: { x: 3, y: 5 }, value: 12 });
+    this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 3, y: 2 }, p2: { x: 7, y: 2 }, value: 10 });
+    this.addComponent({ type: ELEMENT_TYPES.CAPACITOR, p1: { x: 7, y: 2 }, p2: { x: 7, y: 5 }, value: 0.1, initValue: 0 });
+    this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 3, y: 5 }, p2: { x: 7, y: 5 } });
+    this.addComponent({ type: ELEMENT_TYPES.GROUND, p1: { x: 5, y: 5 } });
+  }
+
+  /**
+   * Load a 2nd-Order Series RLC circuit (underdamped response).
+   */
+  loadSecondOrderRLCPreset() {
+    this.clear();
+    this.addComponent({ type: ELEMENT_TYPES.VOLTAGE_SOURCE, p1: { x: 2, y: 2 }, p2: { x: 2, y: 5 }, value: 12 });
+    this.addComponent({ type: ELEMENT_TYPES.RESISTOR, p1: { x: 2, y: 2 }, p2: { x: 5, y: 2 }, value: 2 });
+    this.addComponent({ type: ELEMENT_TYPES.INDUCTOR, p1: { x: 5, y: 2 }, p2: { x: 8, y: 2 }, value: 1, initValue: 0 });
+    this.addComponent({ type: ELEMENT_TYPES.CAPACITOR, p1: { x: 8, y: 2 }, p2: { x: 8, y: 5 }, value: 0.25, initValue: 0 });
+    this.addComponent({ type: ELEMENT_TYPES.WIRE, p1: { x: 2, y: 5 }, p2: { x: 8, y: 5 } });
     this.addComponent({ type: ELEMENT_TYPES.GROUND, p1: { x: 5, y: 5 } });
   }
 }

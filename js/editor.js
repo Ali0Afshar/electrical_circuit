@@ -850,6 +850,28 @@ export class CircuitEditor {
         points: pts, fill: "none",
         stroke: isSelected ? "#38bdf8" : "#fbbf24", "stroke-width": 2.2, "stroke-linejoin": "round",
       }, sym);
+    } else if (comp.type === ELEMENT_TYPES.CAPACITOR) {
+      const gap = 5;
+      const plateH = 12;
+      const capColor = isSelected ? "#38bdf8" : "#22d3ee";
+      this._el("line", { x1: -half, y1: 0, x2: -gap, y2: 0, stroke: strokeColor, "stroke-width": 2.2 }, sym);
+      this._el("line", { x1: gap, y1: 0, x2: half, y2: 0, stroke: strokeColor, "stroke-width": 2.2 }, sym);
+      this._el("line", { x1: -gap, y1: -plateH, x2: -gap, y2: plateH, stroke: capColor, "stroke-width": 2.8 }, sym);
+      this._el("line", { x1: gap, y1: -plateH, x2: gap, y2: plateH, stroke: capColor, "stroke-width": 2.8 }, sym);
+    } else if (comp.type === ELEMENT_TYPES.INDUCTOR) {
+      const bodyHalf = Math.min(20, half - 4);
+      const coilW = (bodyHalf * 2) / 4;
+      const indColor = isSelected ? "#38bdf8" : "#34d399";
+      this._el("line", { x1: -half, y1: 0, x2: -bodyHalf, y2: 0, stroke: strokeColor, "stroke-width": 2.2 }, sym);
+      this._el("line", { x1: bodyHalf, y1: 0, x2: half, y2: 0, stroke: strokeColor, "stroke-width": 2.2 }, sym);
+      let d = `M ${-bodyHalf} 0`;
+      for (let i = 0; i < 4; i++) {
+        const xEnd = -bodyHalf + (i + 1) * coilW;
+        d += ` A ${coilW / 2} ${coilW / 2} 0 0 1 ${xEnd} 0`;
+      }
+      this._el("path", {
+        d, fill: "none", stroke: indColor, "stroke-width": 2.4, "stroke-linecap": "round",
+      }, sym);
     } else if (comp.type === ELEMENT_TYPES.VOLTAGE_SOURCE) {
       const r = 16;
       this._el("line", { x1: -half, y1: 0, x2: -r, y2: 0, stroke: strokeColor, "stroke-width": 2.2 }, sym);

@@ -1,4 +1,4 @@
-import { ELEMENT_TYPES, DEPENDENT_TYPES } from "./models.js";
+import { ELEMENT_TYPES, DEPENDENT_TYPES, DYNAMIC_TYPES } from "./models.js";
 
 /**
  * Phase 2: Netlist Extraction & Topology Validation
@@ -133,6 +133,7 @@ export function extractNetlist(model) {
       id: comp.id,
       type: comp.type,
       value: comp.value,
+      initValue: comp.initValue || 0,
       ctrlId: comp.ctrlId || null,
       n1,
       n2,
@@ -172,6 +173,12 @@ export function extractNetlist(model) {
 
     if (b.type === ELEMENT_TYPES.RESISTOR && b.value <= 0) {
       errors.push(`${b.id} must have a resistance greater than 0 Ω.`);
+    }
+    if (b.type === ELEMENT_TYPES.CAPACITOR && b.value <= 0) {
+      errors.push(`${b.id} must have a capacitance greater than 0 F.`);
+    }
+    if (b.type === ELEMENT_TYPES.INDUCTOR && b.value <= 0) {
+      errors.push(`${b.id} must have an inductance greater than 0 H.`);
     }
 
     if (DEPENDENT_TYPES.has(b.type)) {
@@ -229,6 +236,7 @@ export function extractNetlist(model) {
   }
 
   const nodeIds = Array.from(new Set(rootToNodeId.values())).sort((a, b) => a - b);
+  const dynamicCount = branches.filter((b) => DYNAMIC_TYPES.has(b.type)).length;
 
   return {
     isValid: errors.length === 0,
@@ -236,6 +244,8 @@ export function extractNetlist(model) {
     warnings,
     nodeIds,
     branches,
+    dynamicCount,
+    isDynamic: dynamicCount > 0,
     pointToNodeId,
     nodeRepresentatives,
   };
