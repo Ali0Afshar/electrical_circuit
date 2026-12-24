@@ -27,6 +27,8 @@
       </select>
       <button class="btn" id="btn-undo" disabled title="Ctrl+Z">↩ Undo</button>
       <button class="btn danger" id="btn-clear">✕ Clear</button>
+      <button class="btn" id="btn-share" title="Copy shareable circuit link">🔗 Share</button>
+      <button class="btn" id="btn-export" title="Download circuit diagram as PNG">📷 Export</button>
       <button class="btn" id="btn-tour" title="Quick interactive guide">? Tour</button>
       <a class="btn btn-github" id="btn-github-star"
          href="https://github.com/Ali0Afshar/electrical_circuit"
@@ -80,7 +82,10 @@
     <section class="canvas-panel">
       <div class="canvas-status">
         <span id="status-text">Loading...</span>
-        <span id="count-text">Components: 0</span>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button class="btn-mini active" id="btn-toggle-labels" title="Show/hide node and result labels">🏷 Labels: ON</button>
+          <span id="count-text">Components: 0</span>
+        </div>
       </div>
       <div class="svg-wrap">
         <svg id="circuit-svg"></svg>

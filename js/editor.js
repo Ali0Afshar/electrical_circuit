@@ -19,6 +19,7 @@ export class CircuitEditor {
     this.branchOverlays = null;
     this.stepHighlight = null;
     this.flowSegments = null;
+    this.showLabels = true;
     this.dragStart = null;
     this.isDragging = false;
     this.justDragged = false;
@@ -67,8 +68,13 @@ export class CircuitEditor {
         branches: new Set(highlight.branches || []),
         loopSegments: highlight.loopSegments || null,
         pointToNodeId: highlight.pointToNodeId || null,
+        color: highlight.color || null,
       };
     }
+  }
+
+  setShowLabels(show) {
+    this.showLabels = Boolean(show);
   }
 
   setFlowSegments(flowSegments) {
@@ -630,15 +636,17 @@ export class CircuitEditor {
       for (const [nodeId, pt] of this.nodeRepresentatives.entries()) {
         const px = this._gridToPx(pt);
         const isHighlighted = this.stepHighlight && this.stepHighlight.nodes.has(nodeId);
+        const hColor = this.stepHighlight && this.stepHighlight.color ? this.stepHighlight.color : (nodeId === 0 ? "#34d399" : "#38bdf8");
         if (isHighlighted) {
           this._el("circle", {
             cx: px.x, cy: px.y, r: 14,
-            fill: "rgba(56, 189, 248, 0.16)",
-            stroke: nodeId === 0 ? "#34d399" : "#38bdf8",
+            fill: this.stepHighlight.color ? "rgba(251, 113, 133, 0.2)" : "rgba(56, 189, 248, 0.16)",
+            stroke: hColor,
             "stroke-width": 2.2,
             class: "anim-pulse-node",
           }, nodeLayer);
         }
+        if (!this.showLabels && !isHighlighted) continue;
         const bx = px.x - 14;
         const by = px.y - 16;
         const isGnd = nodeId === 0;
@@ -693,17 +701,19 @@ export class CircuitEditor {
 
           if (!isHighlightedBranch && !isHighlightedWire) continue;
 
+          const bColor = this.stepHighlight.color || "#38bdf8";
+          const bHalo = this.stepHighlight.color ? "rgba(251, 113, 133, 0.28)" : "rgba(56, 189, 248, 0.25)";
           const p1 = this._gridToPx(comp.p1);
           const p2 = this._gridToPx(comp.p2);
           this._el("line", {
             x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
-            stroke: "rgba(56, 189, 248, 0.25)",
+            stroke: bHalo,
             "stroke-width": 10,
             "stroke-linecap": "round",
           }, animLayer);
           this._el("line", {
             x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
-            stroke: "#38bdf8",
+            stroke: bColor,
             "stroke-width": 3,
             "stroke-linecap": "round",
             class: "anim-flow-line",
@@ -1018,7 +1028,7 @@ export class CircuitEditor {
       label.textContent = `${comp.id}: ${comp.value}${meta.unit}`;
     }
 
-    if (this.branchOverlays && this.branchOverlays.has(comp.id)) {
+    if (this.showLabels && this.branchOverlays && this.branchOverlays.has(comp.id)) {
       const br = this.branchOverlays.get(comp.id);
       const resTxt = this._el("text", {
         x: lx,

@@ -337,6 +337,40 @@ svg#circuit-svg {
   line-height: 1.45;
 }
 
+.val-msg.clickable,
+.val-warn.clickable {
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+  transition: background 0.15s;
+}
+
+.val-msg.clickable:hover {
+  background: rgba(251, 113, 133, 0.12);
+}
+
+.val-warn.clickable:hover {
+  background: rgba(251, 191, 36, 0.12);
+}
+
+.btn-mini {
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.btn-mini.active {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
 .netlist-box {
   background: var(--bg);
   border: 1px solid var(--border);

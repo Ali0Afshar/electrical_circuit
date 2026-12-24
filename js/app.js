@@ -48,17 +48,135 @@ let kvlStepIdx = 0;
 let transStepIdx = 0;
 let playTimer = null;
 let transientTimer = null;
+const AUTOSAVE_KEY = "dc_circuit_autosave_v1";
+
 let showFlowEnabled = true;
+let showLabelsEnabled = true;
 
 const btnToggleFlow = document.getElementById("btn-toggle-flow");
+const btnToggleLabels = document.getElementById("btn-toggle-labels");
+const btnShare = document.getElementById("btn-share");
+const btnExport = document.getElementById("btn-export");
 
 const editor = new CircuitEditor(svgEl, model, updateUI);
 const tour = new GuidedTour();
 
-// Load initial 2-mesh preset
-model.loadTwoMeshPreset();
+function encodeCircuitToBase64(data) {
+  const json = JSON.stringify(data);
+  const bytes = new TextEncoder().encode(json);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+function decodeCircuitFromBase64(str) {
+  const bin = atob(str);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const json = new TextDecoder().decode(bytes);
+  return JSON.parse(json);
+}
+
+function loadInitialCircuit() {
+  try {
+    if (window.location.hash.startsWith("#c=")) {
+      const parsed = decodeCircuitFromBase64(window.location.hash.slice(3));
+      if (parsed && Array.isArray(parsed.components)) {
+        model.components = parsed.components;
+        model.counters = parsed.counters || model.counters;
+        return;
+      }
+    }
+    const saved = localStorage.getItem(AUTOSAVE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && Array.isArray(parsed.components) && parsed.components.length > 0) {
+        model.components = parsed.components;
+        model.counters = parsed.counters || model.counters;
+        return;
+      }
+    }
+  } catch {
+    // Fallback to preset if URL/storage is invalid
+  }
+  model.loadTwoMeshPreset();
+}
+
+loadInitialCircuit();
 editor.render();
 updateUI();
+
+btnToggleLabels.addEventListener("click", () => {
+  showLabelsEnabled = !showLabelsEnabled;
+  btnToggleLabels.classList.toggle("active", showLabelsEnabled);
+  btnToggleLabels.textContent = showLabelsEnabled ? "🏷 Labels: ON" : "🏷 Labels: OFF";
+  editor.setShowLabels(showLabelsEnabled);
+  editor.render();
+});
+
+btnShare.addEventListener("click", async () => {
+  try {
+    const encoded = encodeCircuitToBase64({
+      components: model.components,
+      counters: model.counters,
+    });
+    const shareUrl = `${window.location.origin}${window.location.pathname}#c=${encoded}`;
+    window.history.replaceState(null, "", `#c=${encoded}`);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(shareUrl);
+    }
+    const orig = btnShare.textContent;
+    btnShare.textContent = "✓ Link Copied!";
+    setTimeout(() => { btnShare.textContent = orig; }, 1800);
+  } catch {
+    btnShare.textContent = "⚠ Copy Failed";
+    setTimeout(() => { btnShare.textContent = "🔗 Share"; }, 1800);
+  }
+});
+
+btnExport.addEventListener("click", () => {
+  const clone = svgEl.cloneNode(true);
+  const vb = svgEl.getAttribute("viewBox").split(" ").map(Number);
+  const w = vb[2] || 740;
+  const h = vb[3] || 500;
+  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  clone.setAttribute("width", w);
+  clone.setAttribute("height", h);
+
+  const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  bg.setAttribute("width", "100%");
+  bg.setAttribute("height", "100%");
+  bg.setAttribute("fill", "#0b1120");
+  clone.insertBefore(bg, clone.firstChild);
+
+  const svgStr = new XMLSerializer().serializeToString(clone);
+  const blob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = w * 2;
+    canvas.height = h * 2;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(2, 2);
+    ctx.drawImage(img, 0, 0);
+    URL.revokeObjectURL(url);
+
+    canvas.toBlob((pngBlob) => {
+      if (!pngBlob) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(pngBlob);
+      a.download = "circuit.png";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }, "image/png");
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(url);
+  };
+  img.src = url;
+});
 
 document.getElementById("btn-tour").addEventListener("click", () => {
   tour.start();
@@ -389,17 +507,44 @@ function updateUI() {
   resultsSection.style.display = "none";
   editor.render();
 
+  // Auto-save to localStorage
+  try {
+    localStorage.setItem(
+      AUTOSAVE_KEY,
+      JSON.stringify({ components: model.components, counters: model.counters })
+    );
+  } catch {
+    // Ignore quota errors
+  }
+
   let valHtml = netlist.isValid
     ? `<span class="status-badge valid">Ready to Solve ✓ (${netlist.nodeIds.length} nodes, ${netlist.branches.length} branches)</span>`
     : `<span class="status-badge invalid">Fix Issues Before Solving</span>`;
 
-  for (const err of netlist.errors) {
-    valHtml += `<div class="val-msg">• ${err}</div>`;
-  }
-  for (const warn of netlist.warnings) {
-    valHtml += `<div class="val-warn">⚠ ${warn}</div>`;
-  }
   validationBox.innerHTML = valHtml;
+
+  const appendIssue = (item, cls, prefix) => {
+    const div = document.createElement("div");
+    const hasTarget = (item.nodes && item.nodes.length > 0) || (item.branches && item.branches.length > 0);
+    div.className = `${cls}${hasTarget ? " clickable" : ""}`;
+    div.textContent = `${prefix} ${item.text}`;
+    if (hasTarget) {
+      div.title = "Click to highlight on circuit";
+      div.addEventListener("click", () => {
+        editor.setStepHighlight({
+          nodes: item.nodes,
+          branches: item.branches,
+          pointToNodeId: netlist.pointToNodeId,
+          color: "#fb7185",
+        });
+        editor.render();
+      });
+    }
+    validationBox.appendChild(div);
+  };
+
+  for (const err of netlist.errors) appendIssue(err, "val-msg", "•");
+  for (const warn of netlist.warnings) appendIssue(warn, "val-warn", "⚠");
 
   if (netlist.branches.length === 0) {
     netlistBox.innerHTML = `<span style="color: var(--muted);">No branches extracted</span>`;

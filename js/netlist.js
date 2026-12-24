@@ -157,11 +157,11 @@ export function extractNetlist(model) {
   const warnings = [];
 
   if (branches.length === 0) {
-    errors.push("Add at least one resistor or source to form a circuit.");
+    errors.push({ text: "Add at least one resistor or source to form a circuit.", nodes: [], branches: [] });
   }
 
   if (grounds.length === 0 && branches.length > 0) {
-    errors.push("Missing Ground (GND) reference node.");
+    errors.push({ text: "Missing Ground (GND) reference node.", nodes: [], branches: [] });
   }
 
   // Check resistor values, dependent source targets, and short-circuited elements
@@ -172,20 +172,20 @@ export function extractNetlist(model) {
     nodeDegree.set(b.n2, (nodeDegree.get(b.n2) || 0) + 1);
 
     if (b.type === ELEMENT_TYPES.RESISTOR && b.value <= 0) {
-      errors.push(`${b.id} must have a resistance greater than 0 Ω.`);
+      errors.push({ text: `${b.id} must have a resistance greater than 0 Ω.`, nodes: [], branches: [b.id] });
     }
     if (b.type === ELEMENT_TYPES.CAPACITOR && b.value <= 0) {
-      errors.push(`${b.id} must have a capacitance greater than 0 F.`);
+      errors.push({ text: `${b.id} must have a capacitance greater than 0 F.`, nodes: [], branches: [b.id] });
     }
     if (b.type === ELEMENT_TYPES.INDUCTOR && b.value <= 0) {
-      errors.push(`${b.id} must have an inductance greater than 0 H.`);
+      errors.push({ text: `${b.id} must have an inductance greater than 0 H.`, nodes: [], branches: [b.id] });
     }
 
     if (DEPENDENT_TYPES.has(b.type)) {
       if (!b.ctrlId || !branchIdSet.has(b.ctrlId)) {
-        errors.push(`Dependent source ${b.id} requires a valid controlling element.`);
+        errors.push({ text: `Dependent source ${b.id} requires a valid controlling element.`, nodes: [], branches: [b.id] });
       } else if (b.ctrlId === b.id) {
-        errors.push(`Dependent source ${b.id} cannot control itself.`);
+        errors.push({ text: `Dependent source ${b.id} cannot control itself.`, nodes: [], branches: [b.id] });
       }
     }
 
@@ -195,9 +195,17 @@ export function extractNetlist(model) {
         b.type === ELEMENT_TYPES.VCVS ||
         b.type === ELEMENT_TYPES.CCVS;
       if (isVoltageSrc && b.value !== 0) {
-        errors.push(`Short-circuited voltage source ${b.id} (both terminals on Node ${b.n1}).`);
+        errors.push({
+          text: `Short-circuited voltage source ${b.id} (both terminals on Node ${b.n1}).`,
+          nodes: [b.n1],
+          branches: [b.id],
+        });
       } else {
-        warnings.push(`${b.id} has both terminals connected to Node ${b.n1}.`);
+        warnings.push({
+          text: `${b.id} has both terminals connected to Node ${b.n1}.`,
+          nodes: [b.n1],
+          branches: [b.id],
+        });
       }
     }
   }
@@ -205,7 +213,11 @@ export function extractNetlist(model) {
   // Check floating / dangling terminals (degree === 1)
   for (const [nodeId, deg] of nodeDegree.entries()) {
     if (deg === 1) {
-      errors.push(`Open circuit at Node ${nodeId}: only 1 component terminal is connected.`);
+      errors.push({
+        text: `Open circuit at Node ${nodeId}: only 1 component terminal is connected.`,
+        nodes: [nodeId],
+        branches: [],
+      });
     }
   }
 
@@ -231,7 +243,7 @@ export function extractNetlist(model) {
       }
     }
     if (visited.size < adj.size) {
-      warnings.push("Circuit has disconnected sub-circuits.");
+      warnings.push({ text: "Circuit has disconnected sub-circuits.", nodes: [], branches: [] });
     }
   }
 
