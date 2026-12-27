@@ -1158,3 +1158,60 @@ details.matrix-details pre {
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
   animation: stepFadeIn 0.2s ease-out;
 }
+
+/* Thevenin & Norton + Superposition */
+.thevenin-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 14px;
+}
+
+.th-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.th-equiv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.th-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.th-card h4 {
+  font-size: 0.86rem;
+  color: var(--primary);
+  margin-bottom: 8px;
+}
+
+.th-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 10px;
+}
+
+.sup-note {
+  font-size: 0.84rem;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}

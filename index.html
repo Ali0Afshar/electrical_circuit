@@ -127,6 +127,8 @@
         <div class="tab-bar">
           <button class="tab-btn active" data-tab="kcl">KCL Step-by-Step (Nodal)</button>
           <button class="tab-btn" data-tab="kvl">KVL Step-by-Step (Mesh)</button>
+          <button class="tab-btn" data-tab="thevenin">Thevenin &amp; Norton</button>
+          <button class="tab-btn" data-tab="superposition">Superposition</button>
           <button class="tab-btn" data-tab="compare">Comparison &amp; Matrices</button>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -143,6 +145,33 @@
       <!-- KVL Walkthrough Tab -->
       <div class="tab-pane" id="tab-kvl">
         <div id="kvl-walkthrough"></div>
+      </div>
+
+      <!-- Thevenin & Norton Tab -->
+      <div class="tab-pane" id="tab-thevenin">
+        <div class="thevenin-controls">
+          <label class="th-field">
+            <span>Port / Load:</span>
+            <select id="th-load-select" class="preset-select">
+              <option value="">Custom Nodes (A+, B−)</option>
+            </select>
+          </label>
+          <label class="th-field">
+            <span>Node A (+):</span>
+            <select id="th-node-a" class="preset-select"></select>
+          </label>
+          <label class="th-field">
+            <span>Node B (−):</span>
+            <select id="th-node-b" class="preset-select"></select>
+          </label>
+          <button class="btn primary" id="btn-compute-thevenin">Compute Equivalent</button>
+        </div>
+        <div id="thevenin-output"></div>
+      </div>
+
+      <!-- Superposition Tab -->
+      <div class="tab-pane" id="tab-superposition">
+        <div id="superposition-output"></div>
       </div>
 
       <!-- Comparison & Matrices Tab -->

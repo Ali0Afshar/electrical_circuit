@@ -12,6 +12,7 @@ import { extractNetlist } from "./netlist.js";
 import { solveKCL } from "./kcl_solver.js";
 import { solveKVL } from "./kvl_solver.js";
 import { solveTransient } from "./transient_solver.js";
+import { solveTheveninNorton, solveSuperposition } from "./theorems_solver.js";
 import { GuidedTour } from "./tour.js";
 
 const model = new CircuitModel(12, 8);
@@ -32,6 +33,12 @@ const kvlOutput = document.getElementById("kvl-output");
 const comparisonOutput = document.getElementById("comparison-output");
 const kclWalkthroughEl = document.getElementById("kcl-walkthrough");
 const kvlWalkthroughEl = document.getElementById("kvl-walkthrough");
+const theveninOutput = document.getElementById("thevenin-output");
+const superpositionOutput = document.getElementById("superposition-output");
+const thLoadSelect = document.getElementById("th-load-select");
+const thNodeA = document.getElementById("th-node-a");
+const thNodeB = document.getElementById("th-node-b");
+const btnComputeThevenin = document.getElementById("btn-compute-thevenin");
 const dcResultsShell = document.getElementById("dc-results-shell");
 const transientResultsShell = document.getElementById("transient-results-shell");
 const transientSlider = document.getElementById("transient-slider");
@@ -1096,6 +1103,224 @@ btnPlayTransient.addEventListener("click", () => {
   }, 45);
 });
 
+function populateTheveninSelectors(netlist) {
+  if (!thLoadSelect || !thNodeA || !thNodeB) return;
+
+  const resistors = netlist.branches.filter((b) => b.type === ELEMENT_TYPES.RESISTOR);
+  thLoadSelect.innerHTML =
+    `<option value="">Custom Nodes (A+, B−)</option>` +
+    resistors
+      .map(
+        (r) =>
+          `<option value="${r.id}">Load: ${r.id} (${formatEngineeringValue(r.value, "Ω")}, N${r.n1}↔N${r.n2})</option>`
+      )
+      .join("");
+
+  const nodeOpts = netlist.nodeIds
+    .map((id) => `<option value="${id}">N${id}${id === 0 ? " (GND)" : ""}</option>`)
+    .join("");
+  thNodeA.innerHTML = nodeOpts;
+  thNodeB.innerHTML = nodeOpts;
+
+  // Default to first non-ground node (+) and Ground N0 (−)
+  const nonZero = netlist.nodeIds.find((id) => id !== 0);
+  thNodeA.value = String(nonZero !== undefined ? nonZero : netlist.nodeIds[0] || 0);
+  thNodeB.value = "0";
+}
+
+function renderTheveninDiagramSvg(res) {
+  const vthStr = `${res.vth.toFixed(3)} V`;
+  const rthStr = Number.isFinite(res.rth) ? `${res.rth.toFixed(3)} Ω` : "∞ Ω";
+  const inStr = Number.isFinite(res.inorton) ? `${res.inorton.toFixed(3)} A` : "∞ A";
+
+  return `
+    <div class="th-equiv-grid">
+      <div class="th-card">
+        <h4>Thevenin Equivalent (N${res.nodeA}+ / N${res.nodeB}−)</h4>
+        <svg viewBox="0 0 300 120" style="width:100%; max-width:320px; height:auto; display:block;">
+          <line x1="35" y1="92" x2="255" y2="92" stroke="#64748b" stroke-width="2"/>
+          <line x1="35" y1="28" x2="35" y2="43" stroke="#64748b" stroke-width="2"/>
+          <line x1="35" y1="77" x2="35" y2="92" stroke="#64748b" stroke-width="2"/>
+          <circle cx="35" cy="60" r="17" fill="none" stroke="#38bdf8" stroke-width="2"/>
+          <text x="35" y="56" text-anchor="middle" fill="#38bdf8" font-size="11" font-weight="700">+</text>
+          <text x="35" y="71" text-anchor="middle" fill="#38bdf8" font-size="11" font-weight="700">−</text>
+          <text x="60" y="64" fill="#f1f5f9" font-size="11" font-family="monospace">Vth = ${vthStr}</text>
+          <line x1="35" y1="28" x2="115" y2="28" stroke="#64748b" stroke-width="2"/>
+          <rect x="115" y="18" width="60" height="20" rx="3" fill="#1e293b" stroke="#fbbf24" stroke-width="2"/>
+          <text x="145" y="32" text-anchor="middle" fill="#fbbf24" font-size="10.5" font-family="monospace">${rthStr}</text>
+          <line x1="175" y1="28" x2="255" y2="28" stroke="#64748b" stroke-width="2"/>
+          <circle cx="255" cy="28" r="4" fill="#34d399"/>
+          <circle cx="255" cy="92" r="4" fill="#34d399"/>
+          <text x="266" y="32" fill="#34d399" font-size="11" font-weight="700">A (N${res.nodeA})</text>
+          <text x="266" y="96" fill="#34d399" font-size="11" font-weight="700">B (N${res.nodeB})</text>
+        </svg>
+      </div>
+      <div class="th-card">
+        <h4>Norton Equivalent (N${res.nodeA}+ / N${res.nodeB}−)</h4>
+        <svg viewBox="0 0 300 120" style="width:100%; max-width:320px; height:auto; display:block;">
+          <line x1="45" y1="28" x2="255" y2="28" stroke="#64748b" stroke-width="2"/>
+          <line x1="45" y1="92" x2="255" y2="92" stroke="#64748b" stroke-width="2"/>
+          <line x1="45" y1="28" x2="45" y2="43" stroke="#64748b" stroke-width="2"/>
+          <line x1="45" y1="77" x2="45" y2="92" stroke="#64748b" stroke-width="2"/>
+          <circle cx="45" cy="60" r="17" fill="none" stroke="#a78bfa" stroke-width="2"/>
+          <text x="45" y="64" text-anchor="middle" fill="#a78bfa" font-size="13" font-weight="700">↑</text>
+          <text x="68" y="64" fill="#f1f5f9" font-size="10.5" font-family="monospace">In = ${inStr}</text>
+          <line x1="165" y1="28" x2="165" y2="42" stroke="#64748b" stroke-width="2"/>
+          <rect x="152" y="42" width="26" height="36" rx="3" fill="#1e293b" stroke="#fbbf24" stroke-width="2"/>
+          <text x="184" y="64" fill="#fbbf24" font-size="10.5" font-family="monospace">Rn = ${rthStr}</text>
+          <line x1="165" y1="78" x2="165" y2="92" stroke="#64748b" stroke-width="2"/>
+          <circle cx="255" cy="28" r="4" fill="#34d399"/>
+          <circle cx="255" cy="92" r="4" fill="#34d399"/>
+          <text x="266" y="32" fill="#34d399" font-size="11" font-weight="700">A (N${res.nodeA})</text>
+          <text x="266" y="96" fill="#34d399" font-size="11" font-weight="700">B (N${res.nodeB})</text>
+        </svg>
+      </div>
+    </div>
+  `;
+}
+
+function renderTheveninResults() {
+  if (!theveninOutput || !lastNetlist || !lastNetlist.isValid || lastNetlist.isDynamic) return;
+  const nodeA = Number(thNodeA.value);
+  const nodeB = Number(thNodeB.value);
+  const excludeId = thLoadSelect.value || null;
+
+  try {
+    const res = solveTheveninNorton(lastNetlist, nodeA, nodeB, excludeId);
+    const chips = [
+      `<div class="val-chip"><strong>V<sub>th</sub></strong> = ${res.vth.toFixed(4)} V</div>`,
+      `<div class="val-chip"><strong>R<sub>th</sub> = R<sub>N</sub></strong> = ${Number.isFinite(res.rth) ? res.rth.toFixed(4) + " Ω" : "∞ Ω"}</div>`,
+      `<div class="val-chip"><strong>I<sub>N</sub></strong> = ${Number.isFinite(res.inorton) ? res.inorton.toFixed(4) + " A" : "∞ A"}</div>`,
+      res.pMax !== null
+        ? `<div class="val-chip"><strong>P<sub>max</sub></strong> = ${res.pMax.toFixed(4)} W</div>`
+        : "",
+    ].join("");
+
+    const stepCards = res.steps
+      .map(
+        (s) => `
+      <div class="step-card">
+        <h3>${s.title}</h3>
+        <p>${s.description}</p>
+        <div class="formula-box">${s.formula}</div>
+      </div>
+    `
+      )
+      .join("");
+
+    theveninOutput.innerHTML = `
+      <div class="val-grid" style="margin-bottom:12px;">${chips}</div>
+      ${renderTheveninDiagramSvg(res)}
+      <div class="th-steps-grid">${stepCards}</div>
+    `;
+  } catch (err) {
+    theveninOutput.innerHTML = `<div class="val-msg">Thevenin/Norton Error: ${err.message}</div>`;
+  }
+}
+
+function renderSuperpositionResults(netlist) {
+  if (!superpositionOutput) return;
+  try {
+    const res = solveSuperposition(netlist);
+    if (res.cases.length === 0) {
+      superpositionOutput.innerHTML = `<div class="sup-note">${res.note}</div>`;
+      return;
+    }
+
+    const caseHeaders = res.cases
+      .map((c) => `<th>${c.sourceId} (${c.sourceValue}${c.unit})</th>`)
+      .join("");
+
+    const rows = res.totals.branchResults
+      .map((totBr) => {
+        const contribCells = res.cases
+          .map((c) => {
+            const br = c.branchResults.find((b) => b.id === totBr.id);
+            return `<td>${br ? br.current.toFixed(4) : "0.0000"} A</td>`;
+          })
+          .join("");
+        const sumAcc = res.summedBranchMap.get(totBr.id);
+        const match = sumAcc && Math.abs(sumAcc.current - totBr.current) < 1e-5;
+        return `
+          <tr>
+            <td><strong>${totBr.id}</strong></td>
+            <td>N${totBr.n1} → N${totBr.n2}</td>
+            ${contribCells}
+            <td><strong>${sumAcc ? sumAcc.current.toFixed(4) : "0.0000"} A</strong></td>
+            <td>${totBr.current.toFixed(4)} A</td>
+            <td class="${match ? "match-ok" : "val-msg"}">${match ? "Match ✓" : "Diff"}</td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    const nodeSummary = res.cases
+      .map((c) => {
+        const nv = Array.from(c.nodeVoltages.entries())
+          .filter(([id]) => id !== 0)
+          .map(([id, v]) => `V<sub>N${id}</sub>=${v.toFixed(3)}V`)
+          .join(", ");
+        return `<div class="val-chip"><strong>${c.sourceId} only:</strong> ${nv || "0 V"}</div>`;
+      })
+      .join("");
+
+    superpositionOutput.innerHTML = `
+      <div class="sup-note">
+        <strong>💡 Key Rule:</strong> ${res.note} Superposition applies strictly to <strong>linear quantities (voltages &amp; currents)</strong>, NOT to power (P = I²R is non-linear).
+      </div>
+      <div class="val-grid" style="margin-bottom:12px;">${nodeSummary}</div>
+      <div class="table-scroll">
+        <table class="res-table">
+          <thead>
+            <tr>
+              <th>Element</th>
+              <th>Nodes</th>
+              ${caseHeaders}
+              <th>Σ Contributions</th>
+              <th>Actual (KCL)</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    `;
+  } catch (err) {
+    superpositionOutput.innerHTML = `<div class="val-msg">Superposition Error: ${err.message}</div>`;
+  }
+}
+
+if (thLoadSelect) {
+  thLoadSelect.addEventListener("change", () => {
+    if (thLoadSelect.value && lastNetlist) {
+      const br = lastNetlist.branches.find((b) => b.id === thLoadSelect.value);
+      if (br) {
+        thNodeA.value = String(br.n1);
+        thNodeB.value = String(br.n2);
+      }
+    }
+    renderTheveninResults();
+  });
+}
+
+if (thNodeA) {
+  thNodeA.addEventListener("change", () => {
+    if (thLoadSelect) thLoadSelect.value = "";
+    renderTheveninResults();
+  });
+}
+
+if (thNodeB) {
+  thNodeB.addEventListener("change", () => {
+    if (thLoadSelect) thLoadSelect.value = "";
+    renderTheveninResults();
+  });
+}
+
+if (btnComputeThevenin) {
+  btnComputeThevenin.addEventListener("click", renderTheveninResults);
+}
+
 btnSolve.addEventListener("click", () => {
   if (!lastNetlist || !lastNetlist.isValid) return;
 
@@ -1144,6 +1369,9 @@ btnSolve.addEventListener("click", () => {
       ${formatMatrixBlock(lastKclRes.matrix)}
     `;
     renderWalkthrough(kclWalkthroughEl, lastKclRes.steps, () => kclStepIdx, (v) => { kclStepIdx = v; });
+    populateTheveninSelectors(lastNetlist);
+    renderTheveninResults();
+    renderSuperpositionResults(lastNetlist);
   } catch (err) {
     editor.setBranchOverlays(null);
     kclOutput.innerHTML = `<div class="val-msg">KCL Error: ${err.message}</div>`;
